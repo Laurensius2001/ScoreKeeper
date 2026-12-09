@@ -9,16 +9,23 @@
 <title>C.211 Official ScoreKeeper</title>
 <style>
 *{box-sizing:border-box}
-body{
+html,body{
+  height:100%;
   margin:0;
   background:#000;
   color:#fff;
   font-family:Arial,sans-serif;
+}
+body{
+  height:100dvh;
+  display:flex;
+  flex-direction:column;
+  overflow:hidden;
   padding-top:env(safe-area-inset-top);
-  padding-bottom:env(safe-area-inset-bottom);
 }
 header{
-  height:56px;
+  flex-shrink:0;
+  height:46px;
   background:#000;
   color:#fff;
   display:grid;
@@ -31,14 +38,14 @@ header{
 }
 .header-title{
   text-align:center;
-  font-size:clamp(15px,4.2vw,20px);
+  font-size:clamp(14px,4.1vw,20px);
   font-weight:bold;
   white-space:nowrap;
   overflow:hidden;
   text-overflow:ellipsis;
 }
 .header-spacer{
-  width:72px;
+  width:68px;
   visibility:hidden;
 }
 button{
@@ -51,28 +58,70 @@ button{
   background:none;
   border:0;
   font-weight:normal;
-  font-size:16px;
+  font-size:15px;
   color:#fff;
-  padding:8px 4px;
-  min-width:72px;
+  padding:6px 4px;
+  min-width:68px;
   text-align:left;
 }
 main{
+  flex:1;
+  min-height:0;
+  width:100%;
   max-width:760px;
-  margin:auto;
-  padding:16px 16px 30px;
+  margin:0 auto;
+  display:flex;
+  flex-direction:column;
+  padding:8px 10px calc(54px + env(safe-area-inset-bottom));
 }
+.controls-bar{
+  flex-shrink:0;
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:8px;
+  margin-bottom:6px;
+}
+.round-tools{
+  display:flex;
+  justify-content:center;
+  align-items:center;
+  gap:8px;
+  color:#bbb;
+  font-size:13px;
+}
+.round-tools button{
+  -webkit-appearance:none;
+  appearance:none;
+  flex:0 0 auto;
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  border:0;
+  border-radius:50%;
+  width:28px;
+  height:28px;
+  padding:0;
+  background:#333;
+  color:white;
+  font-size:19px;
+  line-height:1;
+}
+.round-tools button:disabled{opacity:.3;cursor:default}
 .scroll{
-  overflow-x:auto;
+  flex:1;
+  min-height:0;
+  overflow:auto;
+  -webkit-overflow-scrolling:touch;
   padding:2px 0;
 }
 .board{
   display:grid;
-  gap:8px 10px;
+  gap:clamp(3px,0.7dvh,7px) clamp(4px,1.4vw,10px);
   align-items:center;
   font-family:Arial,sans-serif;
   font-style:normal;
-  font-size:clamp(19px,4.5vw,30px);
+  font-size:clamp(16px,min(4.2vw,3.2dvh),28px);
   text-align:center;
 }
 .name,.cell,.total{
@@ -84,9 +133,9 @@ main{
   min-width:0;
   border-radius:20px;
   font:inherit;
-  padding:2px;
+  padding:1px 2px;
 }
-.name,.cell{height:clamp(34px,8vw,48px)}
+.name,.cell{height:clamp(25px,4.3dvh,46px)}
 .name{
   font-style:italic;
   font-weight:600;
@@ -99,7 +148,7 @@ main{
 .cell:focus:not(.selected){outline:none}
 .total{
   background:#333;
-  height:clamp(34px,8vw,46px);
+  height:clamp(26px,4.5dvh,44px);
   font-weight:600;
   border-radius:999px;
   display:flex;
@@ -108,46 +157,29 @@ main{
 }
 .total.high{background:#a52222}
 .total.low{background:#207c40}
-.round-tools{
-  display:flex;
-  justify-content:center;
-  align-items:center;
-  gap:16px;
-  margin:16px 0 0;
-  color:#aaa;
-  font-size:14px;
-}
-.round-tools button{
-  border:0;
-  border-radius:50%;
-  width:30px;
-  height:30px;
-  background:#333;
-  color:white;
-  font-size:22px;
-  line-height:1;
-}
-.round-tools button:disabled{opacity:.3;cursor:default}
 .keys{
+  flex-shrink:0;
   display:grid;
   grid-template-columns:repeat(8,minmax(0,1fr));
   gap:4px;
-  margin-top:16px;
+  margin-top:8px;
 }
 .keys button{
+  -webkit-appearance:none;
+  appearance:none;
   border:0;
   background:#555;
-  border-radius:5px;
-  height:clamp(40px,10vw,64px);
-  font-size:clamp(17px,4vw,25px);
+  border-radius:6px;
+  height:clamp(35px,6.6dvh,58px);
+  font-size:clamp(16px,4vw,24px);
   padding:0;
 }
 .keys button:active{background:#777;color:#fff}
 .menu{
   position:absolute;
-  z-index:10;
+  z-index:25;
   left:8px;
-  top:50px;
+  top:46px;
   width:min(280px,90vw);
   background:#222;
   border:1px solid #555;
@@ -179,7 +211,7 @@ button:focus-visible{outline:2px solid #fff;outline-offset:-3px}
 .toast{
   position:fixed;
   left:50%;
-  bottom:20px;
+  bottom:calc(62px + env(safe-area-inset-bottom));
   transform:translateX(-50%);
   background:#222;
   color:#fff;
@@ -189,12 +221,16 @@ button:focus-visible{outline:2px solid #fff;outline-offset:-3px}
   font-size:14px;
   z-index:30;
   box-shadow:0 6px 24px #000b;
+  white-space:nowrap;
+  max-width:92vw;
+  overflow:hidden;
+  text-overflow:ellipsis;
 }
 .toast[hidden]{display:none}
 .modal-backdrop{
   position:fixed;
   inset:0;
-  z-index:20;
+  z-index:40;
   background:rgba(0,0,0,.78);
   display:flex;
   align-items:center;
@@ -204,7 +240,7 @@ button:focus-visible{outline:2px solid #fff;outline-offset:-3px}
 .modal-backdrop[hidden]{display:none}
 .modal{
   width:min(540px,100%);
-  max-height:86vh;
+  max-height:86dvh;
   background:#161616;
   border:1px solid #383838;
   border-radius:14px;
@@ -376,12 +412,18 @@ button:focus-visible{outline:2px solid #fff;outline-offset:-3px}
 .btn-action.danger:hover{background:#a52222}
 .btn-action:disabled{opacity:.4;cursor:default}
 @media(max-width:400px){
-  main{padding-left:10px;padding-right:10px}
-  .board{gap:8px 4px}
+  header{padding:0 8px}
   .header-spacer{width:0}
+  main{padding:6px 8px calc(54px + env(safe-area-inset-bottom))}
+  .round-tools{gap:6px;font-size:12px}
+  .round-tools button{width:26px;height:26px;font-size:17px}
 }
-@media(min-width:1000px){
-  main{padding-top:24px}
+@media(min-width:768px){
+  header{height:54px}
+  .menu{top:52px}
+  main{padding:16px 16px 24px}
+  .controls-bar{justify-content:center;gap:28px;margin-bottom:12px}
+  .keys{margin-top:14px}
 }
 </style>
 </head>
@@ -399,18 +441,20 @@ button:focus-visible{outline:2px solid #fff;outline-offset:-3px}
 </header>
 
 <main>
-  <div class="round-tools" style="margin:0 0 12px">
-    <button id="minusPlayer" aria-label="Remove last player">−</button>
-    <span id="playerCount"></span>
-    <button id="plusPlayer" aria-label="Add player">+</button>
+  <div class="controls-bar">
+    <div class="round-tools">
+      <button id="minusPlayer" aria-label="Remove last player">−</button>
+      <span id="playerCount"></span>
+      <button id="plusPlayer" aria-label="Add player">+</button>
+    </div>
+    <div class="round-tools">
+      <button id="minusRound" aria-label="Remove last round">−</button>
+      <span id="roundCount"></span>
+      <button id="plusRound" aria-label="Add round">+</button>
+    </div>
   </div>
   <div class="scroll" id="scroll">
     <div class="board" id="board"></div>
-  </div>
-  <div class="round-tools">
-    <button id="minusRound" aria-label="Remove last round">−</button>
-    <span id="roundCount"></span>
-    <button id="plusRound" aria-label="Add round">+</button>
   </div>
   <div class="keys" id="keys" aria-label="Score keypad"></div>
   <p class="hint" id="status" aria-live="polite"></p>
@@ -682,7 +726,9 @@ button:focus-visible{outline:2px solid #fff;outline-offset:-3px}
   function render() {
     const b = $('board');
     b.replaceChildren();
-    b.style.gridTemplateColumns = `repeat(${state.names.length},minmax(76px,1fr))`;
+    b.style.gridTemplateColumns = state.names.length <= 5
+      ? `repeat(${state.names.length},minmax(0,1fr))`
+      : `repeat(${state.names.length},minmax(58px,1fr))`;
 
     state.names.forEach((n, i) => {
       const el = document.createElement('input');
