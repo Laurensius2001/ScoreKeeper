@@ -626,7 +626,7 @@ button:focus-visible{outline:2px solid #fff;outline-offset:-3px}
     <button data-action="round">＋ Add Round</button>
     <button data-action="leaderboard">🏆 Riwayat Poin &amp; Kalah</button>
     <button data-action="newslot">🆕 Tambah Meja / Game Baru</button>
-    <button data-action="cloud" id="cloudMenu">☁️ Cloud Sync</button>
+    <button data-action="cloud" id="cloudMenu">🟢 Database: Supabase</button>
     <button data-action="voice" id="voiceMenu">🎤 Input Suara: ON</button>
     <button data-action="sound" id="autoSoundMenu">🔊 Auto Sound: ON</button>
     <button data-action="new">↻ Save &amp; Reset Game Ini</button>
@@ -671,6 +671,7 @@ button:focus-visible{outline:2px solid #fff;outline-offset:-3px}
 
 <div class="toast" id="toast" hidden></div>
 
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script>
 (() => {
   'use strict';
@@ -686,6 +687,9 @@ button:focus-visible{outline:2px solid #fff;outline-offset:-3px}
   const VOICE_KEY = 'c211-scorekeeper-voice-v1';
   const IDB_NAME = 'c211-scorekeeper-db';
   const IDB_STORE = 'kv';
+  const SUPABASE_URL = 'https://ukhctdamrvdmmjmlvqvn.supabase.co';
+  const SUPABASE_KEY = 'sb_publishable_G_OzQKmSk88X3eYgu0jlpQ_3w8y2C4u';
+  const ROOM_ID = 'c211';
   const NETLIFY_SYNC_URL = '/.netlify/functions/sync?room=c211';
 
   function makeEmptyState(names) {
@@ -712,7 +716,10 @@ button:focus-visible{outline:2px solid #fff;outline-offset:-3px}
   let clearTs = 0;
   let lastLocalEditAt = 0;
   let firebaseUrl = '';
-  let cloudMode = 'local'; // 'firebase' | 'netlify' | 'local'
+  let cloudMode = 'local'; // 'supabase' | 'firebase' | 'netlify' | 'local'
+  let supabaseTableMissing = false;
+  let sbClient = null;
+  let sbChannel = null;
   let cloudPushTimer = null;
   let cloudPollTimer = null;
   let fbEventSource = null;
@@ -1046,9 +1053,235 @@ button:focus-visible{outline:2px solid #fff;outline-offset:-3px}
   function updateCloudMenuLabel() {
     const el = $('cloudMenu');
     if (!el) return;
-    if (cloudMode === 'firebase') el.textContent = '🔥 Sync: Firebase Realtime';
+    if (cloudMode === 'supabase') el.textContent = '🟢 Database: Supabase Realtime';
+    else if (supabaseTableMissing) el.textContent = '⚠️ Supabase: Tabel Belum Ada';
+    else if (cloudMode === 'firebase') el.textContent = '🔥 Sync: Firebase Realtime';
     else if (cloudMode === 'netlify') el.textContent = '☁️ Sync: Netlify Cloud ON';
-    else el.textContent = '☁️ Cloud Sync: Setup';
+    else el.textContent = '🔄 Sync Database';
+  }
+
+  function sbHeaders(extra) {
+    return Object.assign({
+      apikey: SUPABASE_KEY,
+      'Content-Type': 'application/json'
+    }, extra || {});
+  }
+
+  function mapSbRowToMatch(row) {
+    if (!row || row.id == null) return null;
+    return {
+      id: String(row.id),
+      date: String(row.played_at || row.created_at || new Date().toISOString()),
+      roundsCount: Number(row.rounds_count) || 7,
+      players: Array.isArray(row.players) ? row.players : []
+    };
+  }
+
+  function sbPushRoom() {
+    if (typeof fetch !== 'function' || supabaseTableMissing) return Promise.resolve(false);
+    getActiveSession();
+    if (!sessionsUpdatedAt) {
+      sessionsUpdatedAt = Date.now();
+      saveSyncMeta();
+    }
+    const payload = {
+      room: ROOM_ID,
+      active_session_id: activeSessionId,
+      sessions,
+      sessions_updated_at: sessionsUpdatedAt,
+      updated_at: new Date().toISOString()
+    };
+    return fetch(`${SUPABASE_URL}/rest/v1/scorekeeper_rooms?on_conflict=room`, {
+      method: 'POST',
+      headers: sbHeaders({ Prefer: 'resolution=merge-duplicates,return=minimal' }),
+      body: JSON.stringify(payload)
+    })
+      .then(res => res.ok)
+      .catch(() => false);
+  }
+
+  function sbUpsertMatches(matches) {
+    if (typeof fetch !== 'function' || supabaseTableMissing || !Array.isArray(matches) || !matches.length) {
+      return Promise.resolve(true);
+    }
+    const rows = matches.map(m => ({
+      id: String(m.id),
+      room: ROOM_ID,
+      played_at: m.date,
+      rounds_count: Number(m.roundsCount) || 7,
+      players: Array.isArray(m.players) ? m.players : []
+    }));
+    return fetch(`${SUPABASE_URL}/rest/v1/scorekeeper_matches?on_conflict=id`, {
+      method: 'POST',
+      headers: sbHeaders({ Prefer: 'resolution=merge-duplicates,return=minimal' }),
+      body: JSON.stringify(rows)
+    })
+      .then(res => res.ok)
+      .catch(() => false);
+  }
+
+  function sbDeleteMatch(id) {
+    if (typeof fetch !== 'function' || supabaseTableMissing) return Promise.resolve(false);
+    return fetch(`${SUPABASE_URL}/rest/v1/scorekeeper_matches?id=eq.${encodeURIComponent(id)}&room=eq.${ROOM_ID}`, {
+      method: 'DELETE',
+      headers: sbHeaders()
+    })
+      .then(res => res.ok)
+      .catch(() => false);
+  }
+
+  function sbClearAllMatches() {
+    if (typeof fetch !== 'function' || supabaseTableMissing) return Promise.resolve(false);
+    return fetch(`${SUPABASE_URL}/rest/v1/scorekeeper_matches?room=eq.${ROOM_ID}`, {
+      method: 'DELETE',
+      headers: sbHeaders()
+    })
+      .then(res => res.ok)
+      .catch(() => false);
+  }
+
+  function applySupabaseRoom(row) {
+    if (!row || typeof row !== 'object') return false;
+    const remoteTs = Number(row.sessions_updated_at) || 0;
+    const recentlyEdited = Date.now() - lastLocalEditAt < 1800;
+    if (
+      recentlyEdited ||
+      remoteTs <= sessionsUpdatedAt ||
+      !isValidSessionsPayload({ sessions: row.sessions, activeSessionId: row.active_session_id })
+    ) {
+      return false;
+    }
+    isApplyingRemote = true;
+    try {
+      applySessionsPayload({ sessions: row.sessions, activeSessionId: row.active_session_id });
+      sessionsUpdatedAt = remoteTs;
+      hasLocalBoard = true;
+      saveSyncMeta();
+      saveState(true);
+      r = Math.min(r, state.rounds.length - 1);
+      c = Math.min(c, state.names.length - 1);
+    } finally {
+      isApplyingRemote = false;
+    }
+    render();
+    if (!$('historyModal').hidden) renderHistoryModal();
+    return true;
+  }
+
+  function pullSupabaseSync(isInitial) {
+    if (typeof fetch !== 'function') return Promise.resolve(false);
+    const roomReq = fetch(`${SUPABASE_URL}/rest/v1/scorekeeper_rooms?room=eq.${ROOM_ID}&select=*&limit=1`, {
+      headers: sbHeaders(),
+      cache: 'no-store'
+    });
+    const matchesReq = fetch(`${SUPABASE_URL}/rest/v1/scorekeeper_matches?room=eq.${ROOM_ID}&select=*&order=played_at.desc`, {
+      headers: sbHeaders(),
+      cache: 'no-store'
+    });
+
+    return Promise.all([roomReq, matchesReq])
+      .then(async ([rRes, mRes]) => {
+        if (rRes.status === 404 || mRes.status === 404) {
+          supabaseTableMissing = true;
+          cloudMode = 'local';
+          updateCloudMenuLabel();
+          return false;
+        }
+        if (!rRes.ok || !mRes.ok) return false;
+
+        supabaseTableMissing = false;
+        if (cloudMode !== 'supabase') {
+          cloudMode = 'supabase';
+          updateCloudMenuLabel();
+        }
+
+        const roomRows = await rRes.json();
+        const matchRows = await mRes.json();
+
+        const remoteRoom = Array.isArray(roomRows) && roomRows[0] ? roomRows[0] : null;
+        if (remoteRoom) {
+          const applied = applySupabaseRoom(remoteRoom);
+          if (!applied && isInitial && (Number(remoteRoom.sessions_updated_at) || 0) < sessionsUpdatedAt) {
+            sbPushRoom();
+          }
+        } else if (isInitial && (hasAnyScore() || sessions.length > 1 || sessionsUpdatedAt > 0)) {
+          sbPushRoom();
+        }
+
+        const deletedSet = new Set(deletedIds);
+        const remoteMatches = sanitizeMatches(
+          (Array.isArray(matchRows) ? matchRows : []).map(mapSbRowToMatch)
+        ).filter(m => !deletedSet.has(m.id));
+        const remoteIds = new Set(remoteMatches.map(m => m.id));
+
+        const localMap = new Map(localHistory.filter(m => !deletedSet.has(m.id)).map(m => [m.id, m]));
+        const missingInRemote = [];
+        for (const [id, lm] of localMap.entries()) {
+          if (!remoteIds.has(id)) missingInRemote.push(lm);
+        }
+        let changed = false;
+        for (const rm of remoteMatches) {
+          if (!localMap.has(rm.id)) {
+            localMap.set(rm.id, rm);
+            changed = true;
+          }
+        }
+        const nextHistory = Array.from(localMap.values()).sort(
+          (a, b) => new Date(b.date).getTime() - new Date(a.date).getTime()
+        );
+        if (changed || nextHistory.length !== localHistory.length) {
+          localHistory = nextHistory;
+          hasLocalHistory = true;
+          saveHistory(true);
+          if (!$('historyModal').hidden) renderHistoryModal();
+        }
+        if (isInitial && missingInRemote.length > 0) {
+          sbUpsertMatches(missingInRemote);
+        }
+        return true;
+      })
+      .catch(() => false);
+  }
+
+  function startSupabaseRealtime() {
+    if (sbChannel || !window.supabase || typeof window.supabase.createClient !== 'function') return;
+    try {
+      sbClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+      sbChannel = sbClient
+        .channel('c211-realtime')
+        .on('postgres_changes', {
+          event: '*',
+          schema: 'public',
+          table: 'scorekeeper_rooms',
+          filter: `room=eq.${ROOM_ID}`
+        }, payload => {
+          if (payload?.new) applySupabaseRoom(payload.new);
+        })
+        .on('postgres_changes', {
+          event: '*',
+          schema: 'public',
+          table: 'scorekeeper_matches',
+          filter: `room=eq.${ROOM_ID}`
+        }, payload => {
+          if (payload.eventType === 'DELETE' && payload.old?.id) {
+            const delId = String(payload.old.id);
+            localHistory = localHistory.filter(m => m.id !== delId);
+            saveHistory(true);
+            if (!$('historyModal').hidden) renderHistoryModal();
+            return;
+          }
+          const mapped = mapSbRowToMatch(payload?.new);
+          if (mapped && !deletedIds.includes(mapped.id)) {
+            const idx = localHistory.findIndex(m => m.id === mapped.id);
+            if (idx === -1) localHistory.unshift(mapped);
+            else localHistory[idx] = mapped;
+            localHistory.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+            saveHistory(true);
+            if (!$('historyModal').hidden) renderHistoryModal();
+          }
+        })
+        .subscribe();
+    } catch (e) {}
   }
 
   function buildCloudPayload(replaceAll) {
@@ -1149,6 +1382,9 @@ button:focus-visible{outline:2px solid #fff;outline-offset:-3px}
 
   function pushCloudNow(replaceAll) {
     if (typeof fetch !== 'function') return Promise.resolve(false);
+    if (cloudMode === 'supabase') {
+      return sbPushRoom();
+    }
     const payload = buildCloudPayload(replaceAll);
 
     if (cloudMode === 'firebase' && firebaseUrl) {
@@ -1247,12 +1483,22 @@ button:focus-visible{outline:2px solid #fff;outline-offset:-3px}
       startFirebaseSync();
       return;
     }
-    pullNetlifySync(true).then(ok => {
-      if (!ok) return;
-      clearInterval(cloudPollTimer);
-      cloudPollTimer = setInterval(() => {
-        if (document.visibilityState === 'visible') pullNetlifySync(false);
-      }, 3500);
+    pullSupabaseSync(true).then(sbOk => {
+      if (sbOk) {
+        startSupabaseRealtime();
+        clearInterval(cloudPollTimer);
+        cloudPollTimer = setInterval(() => {
+          if (document.visibilityState === 'visible') pullSupabaseSync(false);
+        }, 5000);
+        return;
+      }
+      pullNetlifySync(true).then(ok => {
+        if (!ok) return;
+        clearInterval(cloudPollTimer);
+        cloudPollTimer = setInterval(() => {
+          if (document.visibilityState === 'visible') pullNetlifySync(false);
+        }, 3500);
+      });
     });
   }
 
@@ -1921,13 +2167,15 @@ button:focus-visible{outline:2px solid #fff;outline-offset:-3px}
       lost: hi !== lo && totals[j] === hi,
       won: hi !== lo && totals[j] === lo
     }));
-    localHistory.unshift({
+    const newMatch = {
       id: 'm-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6),
       date: new Date().toISOString(),
       roundsCount: state.rounds.length,
       players
-    });
-    saveHistory();
+    };
+    localHistory.unshift(newMatch);
+    saveHistory(cloudMode === 'supabase');
+    if (cloudMode === 'supabase') sbUpsertMatches([newMatch]);
     return true;
   }
 
@@ -2038,30 +2286,36 @@ button:focus-visible{outline:2px solid #fff;outline-offset:-3px}
     const syncBar = document.createElement('div');
     syncBar.className = 'sync-bar' + (cloudMode !== 'local' ? ' ok' : '');
     const syncText = document.createElement('span');
-    if (cloudMode === 'firebase') syncText.textContent = '🔥 Firebase Realtime Aktif (semua device sinkron)';
+    if (cloudMode === 'supabase') syncText.textContent = '🟢 Supabase Realtime Aktif (semua device sinkron)';
+    else if (supabaseTableMissing) syncText.textContent = '⚠️ Tabel Supabase belum dibuat (jalankan SQL di Supabase)';
+    else if (cloudMode === 'firebase') syncText.textContent = '🔥 Firebase Realtime Aktif (semua device sinkron)';
     else if (cloudMode === 'netlify') syncText.textContent = '☁️ Cloud Sync Aktif (Netlify antar-device)';
-    else syncText.textContent = '📱 Mode Lokal (hubungkan Netlify/Firebase untuk antar-device)';
+    else syncText.textContent = '📱 Mode Lokal (periksa koneksi internet untuk sinkron)';
 
     const syncActs = document.createElement('div');
     syncActs.className = 'sync-actions';
 
-    if (cloudMode === 'netlify') {
-      const refreshBtn = document.createElement('button');
-      refreshBtn.className = 'session-btn';
-      refreshBtn.textContent = '🔄 Sync';
-      refreshBtn.onclick = () => {
+    const refreshBtn = document.createElement('button');
+    refreshBtn.className = 'session-btn';
+    refreshBtn.textContent = '🔄 Sync';
+    refreshBtn.onclick = () => {
+      if (cloudMode === 'netlify') {
         pullNetlifySync(false).then(ok => {
           showToast(ok ? 'Data terbaru diambil dari Cloud' : 'Gagal terhubung ke Cloud');
         });
-      };
-      syncActs.append(refreshBtn);
-    }
-
-    const fbBtn = document.createElement('button');
-    fbBtn.className = 'session-btn';
-    fbBtn.textContent = cloudMode === 'firebase' ? '🔥 Atur' : '🔥 Firebase';
-    fbBtn.onclick = configureFirebasePrompt;
-    syncActs.append(fbBtn);
+      } else {
+        pullSupabaseSync(false).then(ok => {
+          if (ok) {
+            startSupabaseRealtime();
+            showToast('Data terbaru diambil dari Supabase');
+          } else {
+            showToast(supabaseTableMissing ? 'Tabel Supabase belum dibuat di SQL Editor' : 'Gagal terhubung ke Supabase');
+          }
+          renderHistoryModal();
+        });
+      }
+    };
+    syncActs.append(refreshBtn);
 
     syncBar.append(syncText, syncActs);
     body.append(syncBar);
@@ -2369,7 +2623,8 @@ button:focus-visible{outline:2px solid #fff;outline-offset:-3px}
           deletedIds.push(match.id);
           saveDeletedIds();
         }
-        saveHistory();
+        saveHistory(cloudMode === 'supabase');
+        if (cloudMode === 'supabase') sbDeleteMatch(match.id);
         if (jsonHistory.some(m => m.id === match.id) && !hiddenDefaultIds.includes(match.id)) {
           hiddenDefaultIds.push(match.id);
           saveHiddenIds();
@@ -2646,7 +2901,14 @@ button:focus-visible{outline:2px solid #fff;outline-offset:-3px}
       const created = createNewSession();
       showToast(`${created.title} siap (game sebelumnya tetap aman)`);
     } else if (a === 'cloud') {
-      configureFirebasePrompt();
+      pullSupabaseSync(false).then(ok => {
+        if (ok) {
+          startSupabaseRealtime();
+          showToast('Terhubung & sinkron dengan Supabase');
+        } else {
+          showToast(supabaseTableMissing ? 'Tabel Supabase belum dibuat (jalankan SQL di SQL Editor)' : 'Gagal terhubung ke Supabase');
+        }
+      });
     } else if (a === 'voice') {
       voiceEnabled = !voiceEnabled;
       try { localStorage.setItem(VOICE_KEY, voiceEnabled ? '1' : '0'); } catch (e) {}
@@ -2714,7 +2976,8 @@ button:focus-visible{outline:2px solid #fff;outline-offset:-3px}
     saveHistory(true);
     hiddenDefaultIds = jsonHistory.map(m => m.id);
     saveHiddenIds(true);
-    pushCloudNow(true);
+    if (cloudMode === 'supabase') sbClearAllMatches();
+    else pushCloudNow(true);
     renderHistoryModal();
     showToast('Semua riwayat berhasil dihapus');
   };
@@ -2757,12 +3020,14 @@ button:focus-visible{outline:2px solid #fff;outline-offset:-3px}
   });
 
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible' && cloudMode === 'netlify') {
-      pullNetlifySync(false);
+    if (document.visibilityState === 'visible') {
+      if (cloudMode === 'supabase' || supabaseTableMissing) pullSupabaseSync(false);
+      else if (cloudMode === 'netlify') pullNetlifySync(false);
     }
   });
   window.addEventListener('focus', () => {
-    if (cloudMode === 'netlify') pullNetlifySync(false);
+    if (cloudMode === 'supabase' || supabaseTableMissing) pullSupabaseSync(false);
+    else if (cloudMode === 'netlify') pullNetlifySync(false);
   });
 
   updateAutoSoundLabel();
