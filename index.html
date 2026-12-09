@@ -121,6 +121,34 @@ main{
   line-height:1;
 }
 .round-tools button:disabled{opacity:.3;cursor:default}
+.mic-btn{
+  -webkit-appearance:none;
+  appearance:none;
+  flex:0 0 auto;
+  height:28px;
+  min-width:38px;
+  padding:0 10px;
+  border-radius:999px;
+  background:#222;
+  border:1px solid #3c3c3c;
+  color:#fff;
+  font-size:15px;
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  line-height:1;
+}
+.mic-btn:active{background:#333}
+.mic-btn[hidden]{display:none}
+.mic-btn.listening{
+  background:#a52222;
+  border-color:#ff7878;
+  animation:micPulse 1s infinite;
+}
+@keyframes micPulse{
+  0%,100%{box-shadow:0 0 0 0 rgba(255,100,100,.45)}
+  50%{box-shadow:0 0 0 6px rgba(255,100,100,0)}
+}
 .scroll{
   flex:0 1 auto;
   min-height:0;
@@ -599,6 +627,7 @@ button:focus-visible{outline:2px solid #fff;outline-offset:-3px}
     <button data-action="leaderboard">🏆 Riwayat Poin &amp; Kalah</button>
     <button data-action="newslot">🆕 Tambah Meja / Game Baru</button>
     <button data-action="cloud" id="cloudMenu">☁️ Cloud Sync</button>
+    <button data-action="voice" id="voiceMenu">🎤 Input Suara: ON</button>
     <button data-action="sound" id="autoSoundMenu">🔊 Auto Sound: ON</button>
     <button data-action="new">↻ Save &amp; Reset Game Ini</button>
   </div>
@@ -611,6 +640,7 @@ button:focus-visible{outline:2px solid #fff;outline-offset:-3px}
       <span id="playerCount"></span>
       <button id="plusPlayer" aria-label="Add player">+</button>
     </div>
+    <button id="micButton" class="mic-btn" aria-label="Input skor lewat suara" title="Sebut nama &amp; poin (contoh: rafi 25)">🎤</button>
     <div class="round-tools">
       <button id="minusRound" aria-label="Remove last round">−</button>
       <span id="roundCount"></span>
@@ -653,6 +683,7 @@ button:focus-visible{outline:2px solid #fff;outline-offset:-3px}
   const SYNC_META_KEY = 'c211-scorekeeper-syncmeta-v1';
   const FIREBASE_KEY = 'c211-scorekeeper-firebase-v1';
   const SOUND_KEY = 'c211-scorekeeper-sound-v1';
+  const VOICE_KEY = 'c211-scorekeeper-voice-v1';
   const IDB_NAME = 'c211-scorekeeper-db';
   const IDB_STORE = 'kv';
   const NETLIFY_SYNC_URL = '/.netlify/functions/sync?room=c211';
@@ -691,6 +722,7 @@ button:focus-visible{outline:2px solid #fff;outline-offset:-3px}
   let weekOffset = 0;
   let monthOffset = 0;
   let autoSound = true;
+  let voiceEnabled = true;
   let audioCtx = null;
   let r = 0, c = 0, active = false, fresh = true, undoStack = [];
   let toastTimer = null, confirmClear = false;
@@ -931,6 +963,11 @@ button:focus-visible{outline:2px solid #fff;outline-offset:-3px}
   try {
     const sPref = localStorage.getItem(SOUND_KEY);
     if (sPref === '0') autoSound = false;
+  } catch (e) {}
+
+  try {
+    const vPref = localStorage.getItem(VOICE_KEY);
+    if (vPref === '0') voiceEnabled = false;
   } catch (e) {}
 
   try {
@@ -1357,6 +1394,15 @@ button:focus-visible{outline:2px solid #fff;outline-offset:-3px}
     $('autoSoundMenu').textContent = (autoSound ? '🔊 Auto Sound: ON' : '🔇 Auto Sound: OFF');
   }
 
+  function updateVoiceUi() {
+    $('voiceMenu').textContent = (voiceEnabled ? '🎤 Input Suara: ON' : '🎤 Input Suara: OFF');
+    $('micButton').hidden = !voiceEnabled;
+    if (!voiceEnabled && isListening && voiceRecognition) {
+      try { voiceRecognition.stop(); } catch (e) {}
+      setMicListening(false);
+    }
+  }
+
   function ensureAudioContext() {
     const Ctx = window.AudioContext || window.webkitAudioContext;
     if (!Ctx) return null;
@@ -1475,6 +1521,380 @@ button:focus-visible{outline:2px solid #fff;outline-offset:-3px}
     showToast(`🔊 ${leaderText} (${hi}) — hiiuhh!`);
     speakText(`Hasil skor akhir. ${scoreSummary}. Skor paling tinggi, ${leaderText}, hiiuhh!`, ctx, true);
     return true;
+  }
+
+  let voiceRecognition = null;
+  let isListening = false;
+
+  function setMicListening(listening) {
+    isListening = listening;
+    const btn = $('micButton');
+    if (btn) {
+      btn.classList.toggle('listening', listening);
+      btn.textContent = listening ? '⏹' : '🎤';
+    }
+  }
+
+  function convertIndonesianWordsToTokens(rawText) {
+    const cleaned = String(rawText || '')
+      .toLowerCase()
+      .replace(/[,.;:!?/\\()\[\]]+/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (!cleaned) return [];
+
+    const units = {
+      nol: 0, kosong: 0,
+      satu: 1, dua: 2, tiga: 3, empat: 4, lima: 5,
+      enam: 6, tujuh: 7, delapan: 8, sembilan: 9,
+      sepuluh: 10, sebelas: 11, seratus: 100, seribu: 1000
+    };
+    const signWords = new Set(['minus', 'min', 'negatif']);
+    const rawTokens = cleaned.split(' ');
+    const out = [];
+    let i = 0;
+
+    while (i < rawTokens.length) {
+      let sign = 1;
+      let hasSign = false;
+      if (signWords.has(rawTokens[i]) && i + 1 < rawTokens.length) {
+        const nextTok = rawTokens[i + 1];
+        if (/^-?\d+$/.test(nextTok) || units[nextTok] !== undefined) {
+          sign = -1;
+          hasSign = true;
+          i++;
+        }
+      }
+
+      const tok = rawTokens[i];
+      if (/^-?\d+$/.test(tok)) {
+        out.push(String(sign * Number(tok)));
+        i++;
+        continue;
+      }
+
+      if (units[tok] !== undefined) {
+        let total = 0;
+        let current = 0;
+        let hasOnes = false;
+        let consumed = false;
+
+        while (i < rawTokens.length) {
+          const w = rawTokens[i];
+          if (w === 'nol' || w === 'kosong') {
+            if (consumed) break;
+            total = 0;
+            i++;
+            consumed = true;
+            break;
+          } else if (w === 'sepuluh' || w === 'sebelas') {
+            if (current > 0 || hasOnes || (total > 0 && total < 100)) break;
+            current = units[w];
+            hasOnes = true;
+            i++;
+            consumed = true;
+          } else if (w === 'seratus') {
+            if (current > 0 || hasOnes || (total > 0 && total < 1000)) break;
+            total += 100;
+            i++;
+            consumed = true;
+          } else if (w === 'seribu') {
+            if (current > 0 || hasOnes || total > 0) break;
+            total += 1000;
+            i++;
+            consumed = true;
+          } else if (units[w] !== undefined && units[w] >= 1 && units[w] <= 9) {
+            if (hasOnes) break;
+            if (current === 0) {
+              current = units[w];
+              i++;
+              consumed = true;
+            } else if (current >= 20 && current % 10 === 0) {
+              current += units[w];
+              hasOnes = true;
+              i++;
+              consumed = true;
+            } else {
+              break;
+            }
+          } else if (w === 'belas') {
+            if (current >= 1 && current <= 9 && !hasOnes) {
+              current += 10;
+              hasOnes = true;
+              i++;
+              consumed = true;
+            } else break;
+          } else if (w === 'puluh') {
+            if (current >= 1 && current <= 9 && !hasOnes) {
+              current *= 10;
+              i++;
+              consumed = true;
+            } else break;
+          } else if (w === 'ratus') {
+            if (current >= 1 && current <= 9 && !hasOnes) {
+              total += current * 100;
+              current = 0;
+              i++;
+              consumed = true;
+            } else break;
+          } else if (w === 'ribu') {
+            if (current >= 1 && current <= 999) {
+              total += current * 1000;
+              current = 0;
+              hasOnes = false;
+              i++;
+              consumed = true;
+            } else break;
+          } else {
+            break;
+          }
+        }
+        out.push(String(sign * (total + current)));
+        continue;
+      }
+
+      if (hasSign) out.push(rawTokens[i - 1]);
+      out.push(tok);
+      i++;
+    }
+    return out;
+  }
+
+  function editDistance(a, b) {
+    const m = a.length, n = b.length;
+    const dp = Array.from({ length: m + 1 }, () => new Array(n + 1).fill(0));
+    for (let i = 0; i <= m; i++) dp[i][0] = i;
+    for (let j = 0; j <= n; j++) dp[0][j] = j;
+    for (let i = 1; i <= m; i++) {
+      for (let j = 1; j <= n; j++) {
+        dp[i][j] = Math.min(
+          dp[i - 1][j] + 1,
+          dp[i][j - 1] + 1,
+          dp[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)
+        );
+      }
+    }
+    return dp[m][n];
+  }
+
+  function matchPlayerColumn(phrase, names) {
+    const clean = phrase.trim().toLowerCase();
+    if (!clean) return -1;
+    const normNames = names.map(n => n.trim().toLowerCase());
+
+    const exactIdx = normNames.indexOf(clean);
+    if (exactIdx !== -1) return exactIdx;
+
+    if (/^-?\d+$/.test(clean)) return -1;
+
+    let bestIdx = -1;
+    let bestScore = Infinity;
+    normNames.forEach((nm, idx) => {
+      if (!nm || /^-?\d+$/.test(nm)) return;
+      if (clean.includes(' ') !== nm.includes(' ')) return;
+      if (clean.length >= 3 && nm.length >= 3 && (nm.startsWith(clean) || clean.startsWith(nm))) {
+        const diff = Math.abs(nm.length - clean.length);
+        if (diff < bestScore) {
+          bestScore = diff;
+          bestIdx = idx;
+        }
+        return;
+      }
+      const dist = editDistance(clean, nm);
+      const maxDist = nm.length >= 5 ? 2 : (nm.length >= 3 ? 1 : 0);
+      if (dist <= maxDist && dist + 0.5 < bestScore) {
+        bestScore = dist + 0.5;
+        bestIdx = idx;
+      }
+    });
+    return bestIdx;
+  }
+
+  function parseVoiceScoreCommand(transcript, names) {
+    const tokens = convertIndonesianWordsToTokens(transcript);
+    const fillers = new Set(['poin', 'point', 'skor', 'score', 'dapat', 'dapet', 'jadi', 'adalah', 'sama', 'dan', 'untuk', 'ke', 'nya', 'skornya', 'poinnya', 'itu']);
+    const pairs = [];
+    const seenCols = new Set();
+    let i = 0;
+
+    while (i < tokens.length) {
+      let matchedCol = -1;
+      let consumedWords = 1;
+
+      for (let span = Math.min(3, tokens.length - i); span >= 1; span--) {
+        const slice = tokens.slice(i, i + span);
+        if (span === 1 && fillers.has(slice[0])) break;
+        if (span >= 2 && slice.some(t => /^-?\d+$/.test(t) || fillers.has(t))) continue;
+        const col = matchPlayerColumn(slice.join(' '), names);
+        if (col !== -1) {
+          matchedCol = col;
+          consumedWords = span;
+          break;
+        }
+      }
+
+      if (matchedCol !== -1) {
+        let j = i + consumedWords;
+        while (j < tokens.length && fillers.has(tokens[j])) j++;
+        if (j < tokens.length && /^-?\d+$/.test(tokens[j])) {
+          const val = Number(tokens[j]);
+          if (Number.isSafeInteger(val) && Math.abs(val) <= 999999999) {
+            if (!seenCols.has(matchedCol)) {
+              seenCols.add(matchedCol);
+              pairs.push({ col: matchedCol, val });
+            } else {
+              const idx = pairs.findIndex(p => p.col === matchedCol);
+              if (idx !== -1) pairs[idx].val = val;
+            }
+            i = j + 1;
+            continue;
+          }
+        }
+      }
+      i++;
+    }
+
+    const numTokens = tokens.filter(t => /^-?\d+$/.test(t));
+    const singleNumber = pairs.length === 0 && numTokens.length === 1
+      ? Number(numTokens[0])
+      : null;
+
+    return { pairs, singleNumber, tokens };
+  }
+
+  function applyVoiceResult(transcriptList) {
+    let bestParsed = null;
+    let bestTranscript = transcriptList[0] || '';
+
+    for (const text of transcriptList) {
+      const parsed = parseVoiceScoreCommand(text, state.names);
+      if (parsed.pairs.length > 0) {
+        if (!bestParsed || parsed.pairs.length > bestParsed.pairs.length) {
+          bestParsed = parsed;
+          bestTranscript = text;
+        }
+      } else if (!bestParsed && parsed.singleNumber !== null) {
+        bestParsed = parsed;
+        bestTranscript = text;
+      }
+    }
+
+    if (bestParsed && bestParsed.pairs.length > 0) {
+      let targetRow = 0;
+      if (active) {
+        targetRow = r;
+      } else {
+        let lastStarted = -1;
+        for (let idx = state.rounds.length - 1; idx >= 0; idx--) {
+          if (state.rounds[idx].some(v => v !== 0)) {
+            lastStarted = idx;
+            break;
+          }
+        }
+        if (lastStarted === -1) {
+          targetRow = 0;
+        } else {
+          const alreadyFilled = bestParsed.pairs.some(p => state.rounds[lastStarted][p.col] !== 0);
+          targetRow = alreadyFilled ? lastStarted + 1 : lastStarted;
+        }
+      }
+
+      remember();
+      while (targetRow >= state.rounds.length) {
+        state.rounds.push(state.names.map(() => 0));
+      }
+      bestParsed.pairs.forEach(p => {
+        state.rounds[targetRow][p.col] = p.val;
+      });
+      r = targetRow;
+      c = bestParsed.pairs[bestParsed.pairs.length - 1].col;
+      active = true;
+      fresh = true;
+      saveState();
+      render();
+      highlight();
+
+      const summary = bestParsed.pairs
+        .map(p => `${state.names[p.col]}: ${p.val}`)
+        .join(', ');
+      showToast(`🎤 ${summary} (Ronde ${targetRow + 1})`);
+      return;
+    }
+
+    if (bestParsed && bestParsed.singleNumber !== null && active) {
+      const v = bestParsed.singleNumber;
+      if (Number.isSafeInteger(v) && Math.abs(v) <= 999999999) {
+        set(v);
+        fresh = true;
+        highlight();
+        showToast(`🎤 ${state.names[c]}: ${v} (Ronde ${r + 1})`);
+        return;
+      }
+    }
+
+    showToast(`🎤 Tidak terbaca: "${bestTranscript}" (contoh: "rafi 25")`);
+  }
+
+  function toggleVoiceInput() {
+    if (!voiceEnabled) return;
+    const Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!Rec) {
+      showToast('Browser belum mendukung Speech-to-Text (pakai Chrome / Safari terbaru)');
+      return;
+    }
+
+    if (isListening && voiceRecognition) {
+      try { voiceRecognition.stop(); } catch (e) {}
+      setMicListening(false);
+      return;
+    }
+
+    try {
+      const rec = new Rec();
+      voiceRecognition = rec;
+      rec.lang = 'id-ID';
+      rec.interimResults = false;
+      rec.maxAlternatives = 3;
+      rec.continuous = false;
+
+      rec.onstart = () => {
+        setMicListening(true);
+        showToast(active
+          ? `🎤 Sebutkan poin (${state.names[c]}) atau nama & poin...`
+          : '🎤 Sebutkan nama & poin (misal: "rafi 25")...');
+      };
+
+      rec.onresult = event => {
+        const res = event.results && event.results[0];
+        if (!res) return;
+        const alts = [];
+        for (let k = 0; k < res.length; k++) {
+          if (res[k]?.transcript) alts.push(res[k].transcript);
+        }
+        if (alts.length) applyVoiceResult(alts);
+      };
+
+      rec.onerror = event => {
+        setMicListening(false);
+        const err = event?.error || '';
+        if (err === 'not-allowed' || err === 'service-not-allowed') {
+          showToast('Izin mikrofon ditolak oleh browser');
+        } else if (err === 'no-speech') {
+          showToast('Suara tidak terdengar, coba lagi');
+        } else if (err !== 'aborted') {
+          showToast('Gagal mengenali suara: ' + err);
+        }
+      };
+
+      rec.onend = () => {
+        setMicListening(false);
+      };
+
+      rec.start();
+    } catch (e) {
+      setMicListening(false);
+      showToast('Gagal mengaktifkan mikrofon');
+    }
   }
 
   function remember() {
@@ -2192,6 +2612,10 @@ button:focus-visible{outline:2px solid #fff;outline-offset:-3px}
     toggleMenu(false);
     announceHighestScorer(true);
   };
+  $('micButton').onclick = () => {
+    toggleMenu(false);
+    toggleVoiceInput();
+  };
 
   $('menu').onclick = e => {
     const btn = e.target.closest('button[data-action]');
@@ -2223,6 +2647,12 @@ button:focus-visible{outline:2px solid #fff;outline-offset:-3px}
       showToast(`${created.title} siap (game sebelumnya tetap aman)`);
     } else if (a === 'cloud') {
       configureFirebasePrompt();
+    } else if (a === 'voice') {
+      voiceEnabled = !voiceEnabled;
+      try { localStorage.setItem(VOICE_KEY, voiceEnabled ? '1' : '0'); } catch (e) {}
+      idbSet(VOICE_KEY, voiceEnabled ? '1' : '0');
+      updateVoiceUi();
+      showToast(voiceEnabled ? 'Input suara diaktifkan' : 'Input suara dimatikan');
     } else if (a === 'sound') {
       autoSound = !autoSound;
       try { localStorage.setItem(SOUND_KEY, autoSound ? '1' : '0'); } catch (e) {}
@@ -2291,7 +2721,7 @@ button:focus-visible{outline:2px solid #fff;outline-offset:-3px}
 
   document.addEventListener('click', e => {
     if (!e.target.closest('header')) toggleMenu(false);
-    if (!e.target.closest('.cell,#keys') && $('historyModal').hidden) {
+    if (!e.target.closest('.cell,#keys,#micButton') && $('historyModal').hidden) {
       active = false;
       fresh = true;
       highlight();
@@ -2336,6 +2766,7 @@ button:focus-visible{outline:2px solid #fff;outline-offset:-3px}
   });
 
   updateAutoSoundLabel();
+  updateVoiceUi();
   updateCloudMenuLabel();
   render();
   loadJsonData();
