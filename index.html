@@ -398,60 +398,6 @@ button:focus-visible{outline:2px solid #fff;outline-offset:-3px}
 }
 .pts-badge.top,.loss-badge.top{background:#a52222}
 .pts-badge.low,.loss-badge.low,.loss-badge.zero{background:#207c40;color:#fff}
-.tab-row{
-  display:grid;
-  grid-template-columns:repeat(3,1fr);
-  gap:6px;
-}
-.sort-row{
-  display:grid;
-  grid-template-columns:repeat(2,1fr);
-  gap:6px;
-}
-.tab-btn{
-  border:1px solid #353535;
-  background:#222;
-  color:#ccc;
-  border-radius:8px;
-  padding:8px 6px;
-  font-size:13px;
-  font-weight:600;
-}
-.tab-btn.active{
-  background:#207c40;
-  border-color:#27944d;
-  color:#fff;
-}
-.period-nav{
-  display:flex;
-  align-items:center;
-  justify-content:space-between;
-  gap:8px;
-  background:#1e1e1e;
-  border:1px solid #303030;
-  border-radius:10px;
-  padding:6px 10px;
-}
-.period-nav button{
-  width:30px;
-  height:30px;
-  border:0;
-  border-radius:8px;
-  background:#2f2f2f;
-  color:#fff;
-  font-size:14px;
-  display:inline-flex;
-  align-items:center;
-  justify-content:center;
-  flex-shrink:0;
-}
-.period-nav button:disabled{opacity:.3;cursor:default}
-.period-label{
-  font-size:13px;
-  font-weight:600;
-  text-align:center;
-  color:#eee;
-}
 .live-card{
   background:#1c251f;
   border:1px solid #2d4c37;
@@ -657,13 +603,12 @@ button:focus-visible{outline:2px solid #fff;outline-offset:-3px}
 <div class="modal-backdrop" id="historyModal" hidden>
   <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
     <div class="modal-header">
-      <h2 id="modalTitle">🏆 Riwayat Poin &amp; Kalah</h2>
+      <h2 id="modalTitle">🏆 Riwayat Kalah Terbanyak – Terdikit</h2>
       <button class="modal-close" id="closeModal" aria-label="Tutup">✕</button>
     </div>
     <div class="modal-body" id="modalBody"></div>
     <div class="modal-footer">
       <button class="btn-action primary" id="saveCurrentBtn">Simpan Game Saat Ini</button>
-      <button class="btn-action" id="copyJsonBtn">Salin JSON</button>
       <button class="btn-action danger" id="clearHistoryBtn">Hapus Riwayat</button>
     </div>
   </div>
@@ -679,10 +624,8 @@ button:focus-visible{outline:2px solid #fff;outline-offset:-3px}
   const STATE_KEY = 'offline-scorekeeper-v1';
   const SESSIONS_KEY = 'c211-scorekeeper-sessions-v1';
   const HISTORY_KEY = 'c211-scorekeeper-history-v1';
-  const HIDDEN_KEY = 'c211-scorekeeper-hidden-v1';
   const DELETED_KEY = 'c211-scorekeeper-deleted-v1';
   const SYNC_META_KEY = 'c211-scorekeeper-syncmeta-v1';
-  const FIREBASE_KEY = 'c211-scorekeeper-firebase-v1';
   const SOUND_KEY = 'c211-scorekeeper-sound-v1';
   const VOICE_KEY = 'c211-scorekeeper-voice-v1';
   const IDB_NAME = 'c211-scorekeeper-db';
@@ -690,7 +633,6 @@ button:focus-visible{outline:2px solid #fff;outline-offset:-3px}
   const SUPABASE_URL = 'https://ukhctdamrvdmmjmlvqvn.supabase.co';
   const SUPABASE_KEY = 'sb_publishable_G_OzQKmSk88X3eYgu0jlpQ_3w8y2C4u';
   const ROOM_ID = 'c211';
-  const NETLIFY_SYNC_URL = '/.netlify/functions/sync?room=c211';
 
   function makeEmptyState(names) {
     const cleanNames = Array.isArray(names) && names.length ? [...names] : ['14', 'rafi', 'loren', 'suns'];
@@ -709,25 +651,17 @@ button:focus-visible{outline:2px solid #fff;outline-offset:-3px}
   let activeSessionId = 'game-1';
   let state = sessions[0].state;
   let localHistory = [];
-  let jsonHistory = [];
-  let hiddenDefaultIds = [];
   let deletedIds = [];
   let sessionsUpdatedAt = 0;
   let clearTs = 0;
   let lastLocalEditAt = 0;
-  let firebaseUrl = '';
-  let cloudMode = 'local'; // 'supabase' | 'firebase' | 'netlify' | 'local'
+  let cloudMode = 'local'; // 'supabase' | 'local'
   let supabaseTableMissing = false;
   let sbClient = null;
   let sbChannel = null;
   let cloudPushTimer = null;
   let cloudPollTimer = null;
-  let fbEventSource = null;
   let isApplyingRemote = false;
-  let periodMode = 'all';
-  let sortMode = 'points';
-  let weekOffset = 0;
-  let monthOffset = 0;
   let autoSound = true;
   let voiceEnabled = true;
   let audioCtx = null;
@@ -852,8 +786,7 @@ button:focus-visible{outline:2px solid #fff;outline-offset:-3px}
       const payload = JSON.stringify({
         sessions,
         activeSessionId: activeSess.id,
-        localHistory,
-        hiddenDefaultIds
+        localHistory
       });
       const encoded = toBase64(payload);
       if (encoded.length < 30000) {
@@ -931,11 +864,6 @@ button:focus-visible{outline:2px solid #fff;outline-offset:-3px}
   } catch (e) {}
 
   try {
-    const hd = JSON.parse(localStorage.getItem(HIDDEN_KEY));
-    if (Array.isArray(hd)) hiddenDefaultIds = hd.map(String);
-  } catch (e) {}
-
-  try {
     const dl = JSON.parse(localStorage.getItem(DELETED_KEY));
     if (Array.isArray(dl)) deletedIds = dl.map(String);
   } catch (e) {}
@@ -945,25 +873,6 @@ button:focus-visible{outline:2px solid #fff;outline-offset:-3px}
     if (sm && typeof sm === 'object') {
       sessionsUpdatedAt = Number(sm.sessionsUpdatedAt) || 0;
       clearTs = Number(sm.clearTs) || 0;
-    }
-  } catch (e) {}
-
-  function normalizeFirebaseUrl(raw) {
-    if (!raw || typeof raw !== 'string') return '';
-    let u = raw.trim().replace(/\/+$/, '');
-    if (u.endsWith('.json')) u = u.replace(/\/[^/]+\.json$/, '');
-    if (!/^https:\/\/[a-z0-9.-]+/i.test(u)) return '';
-    return u;
-  }
-
-  try {
-    const params = new URLSearchParams(location.search);
-    const qFb = normalizeFirebaseUrl(params.get('fb') || '');
-    if (qFb) {
-      firebaseUrl = qFb;
-      try { localStorage.setItem(FIREBASE_KEY, qFb); } catch (e) {}
-    } else {
-      firebaseUrl = normalizeFirebaseUrl(localStorage.getItem(FIREBASE_KEY) || '');
     }
   } catch (e) {}
 
@@ -993,9 +902,6 @@ button:focus-visible{outline:2px solid #fff;outline-offset:-3px}
       if (!hasLocalHistory && Array.isArray(parsed?.localHistory)) {
         localHistory = sanitizeMatches(parsed.localHistory);
         hasLocalHistory = true;
-      }
-      if (Array.isArray(parsed?.hiddenDefaultIds) && !hiddenDefaultIds.length) {
-        hiddenDefaultIds = parsed.hiddenDefaultIds.map(String);
       }
     }
   } catch (e) {}
@@ -1043,21 +949,12 @@ button:focus-visible{outline:2px solid #fff;outline-offset:-3px}
     if (!skipCloud && !isApplyingRemote) scheduleCloudPush();
   }
 
-  function saveHiddenIds(skipCloud) {
-    try { localStorage.setItem(HIDDEN_KEY, JSON.stringify(hiddenDefaultIds)); } catch (e) {}
-    idbSet(HIDDEN_KEY, hiddenDefaultIds);
-    syncHashFallback();
-    if (!skipCloud && !isApplyingRemote) scheduleCloudPush();
-  }
-
   function updateCloudMenuLabel() {
     const el = $('cloudMenu');
     if (!el) return;
     if (cloudMode === 'supabase') el.textContent = '🟢 Database: Supabase Realtime';
     else if (supabaseTableMissing) el.textContent = '⚠️ Supabase: Tabel Belum Ada';
-    else if (cloudMode === 'firebase') el.textContent = '🔥 Sync: Firebase Realtime';
-    else if (cloudMode === 'netlify') el.textContent = '☁️ Sync: Netlify Cloud ON';
-    else el.textContent = '🔄 Sync Database';
+    else el.textContent = '🔄 Sync Supabase';
   }
 
   function sbHeaders(extra) {
@@ -1284,286 +1181,37 @@ button:focus-visible{outline:2px solid #fff;outline-offset:-3px}
     } catch (e) {}
   }
 
-  function buildCloudPayload(replaceAll) {
-    getActiveSession();
-    return {
-      updatedAt: Date.now(),
-      sessionsUpdatedAt: sessionsUpdatedAt || Date.now(),
-      clearTs,
-      activeSessionId,
-      sessions,
-      localHistory,
-      deletedIds,
-      hiddenDefaultIds,
-      replaceAll: !!replaceAll
-    };
-  }
-
-  function applyCloudData(remote) {
-    if (!remote || typeof remote !== 'object') return false;
-    isApplyingRemote = true;
-    let boardChanged = false;
-    let histChanged = false;
-
-    try {
-      const remoteClearTs = Number(remote.clearTs) || 0;
-      if (remoteClearTs > clearTs) {
-        clearTs = remoteClearTs;
-        localHistory = [];
-        saveHistory(true);
-        saveSyncMeta();
-        histChanged = true;
-      }
-
-      if (Array.isArray(remote.deletedIds)) {
-        const prevLen = deletedIds.length;
-        deletedIds = Array.from(new Set([...deletedIds, ...remote.deletedIds.map(String)])).slice(-500);
-        if (deletedIds.length !== prevLen) saveDeletedIds();
-      }
-
-      if (Array.isArray(remote.hiddenDefaultIds)) {
-        const prevLen = hiddenDefaultIds.length;
-        hiddenDefaultIds = Array.from(new Set([...hiddenDefaultIds, ...remote.hiddenDefaultIds.map(String)])).slice(-500);
-        if (hiddenDefaultIds.length !== prevLen) saveHiddenIds(true);
-      }
-
-      const deletedSet = new Set(deletedIds);
-      const remoteMatches = sanitizeMatches(remote.localHistory).filter(m => !deletedSet.has(m.id));
-      const localMap = new Map(localHistory.filter(m => !deletedSet.has(m.id)).map(m => [m.id, m]));
-      let mergedCount = 0;
-      for (const rm of remoteMatches) {
-        if (!localMap.has(rm.id)) {
-          localMap.set(rm.id, rm);
-          mergedCount++;
-        }
-      }
-      const nextHistory = Array.from(localMap.values()).sort(
-        (a, b) => new Date(b.date).getTime() - new Date(a.date).getTime()
-      );
-      if (mergedCount > 0 || nextHistory.length !== localHistory.length) {
-        localHistory = nextHistory;
-        hasLocalHistory = true;
-        saveHistory(true);
-        histChanged = true;
-      }
-
-      const remoteSessTs = Number(remote.sessionsUpdatedAt) || 0;
-      const recentlyEdited = Date.now() - lastLocalEditAt < 1800;
-      if (
-        !recentlyEdited &&
-        remoteSessTs > sessionsUpdatedAt &&
-        isValidSessionsPayload(remote)
-      ) {
-        applySessionsPayload(remote);
-        sessionsUpdatedAt = remoteSessTs;
-        hasLocalBoard = true;
-        saveSyncMeta();
-        saveState(true);
-        r = Math.min(r, state.rounds.length - 1);
-        c = Math.min(c, state.names.length - 1);
-        boardChanged = true;
-      }
-    } finally {
-      isApplyingRemote = false;
-    }
-
-    if (boardChanged) render();
-    if ((boardChanged || histChanged) && !$('historyModal').hidden) renderHistoryModal();
-    return boardChanged || histChanged;
-  }
-
-  function scheduleCloudPush(replaceAll) {
-    if (cloudMode === 'local') return;
+  function scheduleCloudPush() {
+    if (cloudMode !== 'supabase') return;
     clearTimeout(cloudPushTimer);
     cloudPushTimer = setTimeout(() => {
-      pushCloudNow(replaceAll);
+      sbPushRoom();
     }, 300);
   }
 
-  function pushCloudNow(replaceAll) {
-    if (typeof fetch !== 'function') return Promise.resolve(false);
-    if (cloudMode === 'supabase') {
-      return sbPushRoom();
-    }
-    const payload = buildCloudPayload(replaceAll);
-
-    if (cloudMode === 'firebase' && firebaseUrl) {
-      return fetch(`${firebaseUrl}/c211-scorekeeper.json`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
-      })
-        .then(res => res.ok)
-        .catch(() => false);
-    }
-
-    if (cloudMode === 'netlify') {
-      return fetch(NETLIFY_SYNC_URL, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
-      })
-        .then(res => (res.ok ? res.json() : null))
-        .then(json => {
-          if (json && json.ok && json.data) {
-            applyCloudData(json.data);
-            return true;
-          }
-          return false;
-        })
-        .catch(() => false);
-    }
-    return Promise.resolve(false);
-  }
-
-  function pullNetlifySync(isInitial) {
-    if (typeof fetch !== 'function' || cloudMode === 'firebase') return Promise.resolve(false);
-    return fetch(NETLIFY_SYNC_URL, { cache: 'no-store' })
-      .then(res => (res.ok ? res.json() : null))
-      .then(json => {
-        if (!json || !json.ok) return false;
-        if (cloudMode !== 'netlify') {
-          cloudMode = 'netlify';
-          updateCloudMenuLabel();
-        }
-        if (json.data) {
-          applyCloudData(json.data);
-          if (isInitial && (hasAnyScore() || localHistory.length > 0)) {
-            pushCloudNow(false);
-          }
-        } else if (hasAnyScore() || localHistory.length > 0 || sessions.length > 1) {
-          pushCloudNow(false);
-        }
-        return true;
-      })
-      .catch(() => false);
-  }
-
-  function startFirebaseSync() {
-    if (!firebaseUrl) return;
-    cloudMode = 'firebase';
-    updateCloudMenuLabel();
-    clearInterval(cloudPollTimer);
-    if (fbEventSource) {
-      try { fbEventSource.close(); } catch (e) {}
-      fbEventSource = null;
-    }
-
-    const endpoint = `${firebaseUrl}/c211-scorekeeper.json`;
-    fetch(endpoint, { cache: 'no-store' })
-      .then(res => (res.ok ? res.json() : null))
-      .then(data => {
-        if (data && typeof data === 'object') {
-          applyCloudData(data);
-        } else if (hasAnyScore() || localHistory.length > 0 || sessions.length > 1) {
-          pushCloudNow(false);
-        }
-      })
-      .catch(() => {});
-
-    if ('EventSource' in window) {
-      try {
-        fbEventSource = new EventSource(endpoint);
-        const onMsg = ev => {
-          try {
-            const parsed = JSON.parse(ev.data);
-            if (parsed && parsed.path === '/' && parsed.data) {
-              applyCloudData(parsed.data);
-            }
-          } catch (e) {}
-        };
-        fbEventSource.addEventListener('put', onMsg);
-        fbEventSource.addEventListener('patch', onMsg);
-      } catch (e) {}
-    }
-  }
-
   function initCloudSync() {
-    if (firebaseUrl) {
-      startFirebaseSync();
-      return;
-    }
     pullSupabaseSync(true).then(sbOk => {
-      if (sbOk) {
-        startSupabaseRealtime();
-        clearInterval(cloudPollTimer);
-        cloudPollTimer = setInterval(() => {
-          if (document.visibilityState === 'visible') pullSupabaseSync(false);
-        }, 5000);
-        return;
-      }
-      pullNetlifySync(true).then(ok => {
-        if (!ok) return;
-        clearInterval(cloudPollTimer);
-        cloudPollTimer = setInterval(() => {
-          if (document.visibilityState === 'visible') pullNetlifySync(false);
-        }, 3500);
-      });
+      if (!sbOk) return;
+      startSupabaseRealtime();
+      clearInterval(cloudPollTimer);
+      cloudPollTimer = setInterval(() => {
+        if (document.visibilityState === 'visible') pullSupabaseSync(false);
+      }, 5000);
     });
   }
 
-  function configureFirebasePrompt() {
-    const current = firebaseUrl || '';
-    const input = window.prompt(
-      'Tempel URL Firebase Realtime Database (kosongkan untuk kembali ke Netlify Cloud / Lokal):\nContoh: https://scorekeeper-c211-default-rtdb.asia-southeast1.firebasedatabase.app',
-      current
-    );
-    if (input === null) return;
-    const trimmed = input.trim();
-    if (!trimmed) {
-      firebaseUrl = '';
-      try { localStorage.removeItem(FIREBASE_KEY); } catch (e) {}
-      if (fbEventSource) {
-        try { fbEventSource.close(); } catch (e) {}
-        fbEventSource = null;
-      }
-      cloudMode = 'local';
-      updateCloudMenuLabel();
-      initCloudSync();
-      showToast('Firebase dimatikan');
-      if (!$('historyModal').hidden) renderHistoryModal();
-      return;
-    }
-    const clean = normalizeFirebaseUrl(trimmed);
-    if (!clean) {
-      showToast('URL Firebase harus diawali https://...');
-      return;
-    }
-    firebaseUrl = clean;
-    try { localStorage.setItem(FIREBASE_KEY, clean); } catch (e) {}
-    startFirebaseSync();
-    showToast('Terhubung ke Firebase Realtime!');
-    if (!$('historyModal').hidden) renderHistoryModal();
-  }
-
   function getAllMatches() {
-    const hiddenSet = new Set(hiddenDefaultIds);
-    const seen = new Set();
-    const merged = [];
-    for (const m of localHistory) {
-      if (!seen.has(m.id)) {
-        seen.add(m.id);
-        merged.push(m);
-      }
-    }
-    for (const m of jsonHistory) {
-      if (!hiddenSet.has(m.id) && !seen.has(m.id)) {
-        seen.add(m.id);
-        merged.push(m);
-      }
-    }
-    return merged.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+    return [...localHistory].sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
   }
 
-  function loadJsonData() {
+  function initStorageAndSync() {
     Promise.all([
       idbGet(SESSIONS_KEY),
       idbGet(STATE_KEY),
       idbGet(HISTORY_KEY),
-      idbGet(HIDDEN_KEY),
       idbGet(DELETED_KEY),
       idbGet(SYNC_META_KEY)
-    ]).then(([idbSessions, idbState, idbHistory, idbHidden, idbDeleted, idbMeta]) => {
+    ]).then(([idbSessions, idbState, idbHistory, idbDeleted, idbMeta]) => {
       let changed = false;
       if (idbMeta && !sessionsUpdatedAt) {
         sessionsUpdatedAt = Number(idbMeta.sessionsUpdatedAt) || 0;
@@ -1589,43 +1237,12 @@ button:focus-visible{outline:2px solid #fff;outline-offset:-3px}
         hasLocalHistory = true;
         changed = true;
       }
-      if (!hiddenDefaultIds.length && Array.isArray(idbHidden)) {
-        hiddenDefaultIds = idbHidden.map(String);
-      }
       if (changed) {
         render();
         if (!$('historyModal').hidden) renderHistoryModal();
       }
       initCloudSync();
-      if (typeof fetch !== 'function') return;
-      if (!hasLocalBoard && !userEditedState) {
-        fetch('current-game.json', { cache: 'no-store' })
-          .then(res => (res.ok ? res.json() : null))
-          .then(data => {
-            if (hasLocalBoard || userEditedState || !data) return;
-            if (isValidSessionsPayload(data)) {
-              applySessionsPayload(data);
-              render();
-              if (!$('historyModal').hidden) renderHistoryModal();
-            } else if (isValidState(data)) {
-              sessions[0].state = data;
-              state = data;
-              render();
-              if (!$('historyModal').hidden) renderHistoryModal();
-            }
-          })
-          .catch(() => {});
-      }
     });
-
-    if (typeof fetch !== 'function') return;
-    fetch('history.json', { cache: 'no-store' })
-      .then(res => (res.ok ? res.json() : []))
-      .then(data => {
-        jsonHistory = sanitizeMatches(data);
-        if (!$('historyModal').hidden) renderHistoryModal();
-      })
-      .catch(() => {});
   }
 
   function showToast(msg) {
@@ -2193,52 +1810,6 @@ button:focus-visible{outline:2px solid #fff;outline-offset:-3px}
     }
   }
 
-  function getWeekRange(offset) {
-    const now = new Date();
-    const start = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-    const day = start.getDay();
-    const diff = (day === 0 ? -6 : 1 - day) + offset * 7;
-    start.setDate(start.getDate() + diff);
-    start.setHours(0, 0, 0, 0);
-    const end = new Date(start.getFullYear(), start.getMonth(), start.getDate() + 6, 23, 59, 59, 999);
-    const fmt = new Intl.DateTimeFormat('id-ID', { day: 'numeric', month: 'short' });
-    const yearTxt = start.getFullYear() === end.getFullYear() ? ' ' + end.getFullYear() : '';
-    const suffix = offset === 0 ? ' (Minggu Ini)' : offset === -1 ? ' (Minggu Lalu)' : '';
-    return {
-      start,
-      end,
-      label: `${fmt.format(start)} – ${fmt.format(end)}${yearTxt}${suffix}`
-    };
-  }
-
-  function getMonthRange(offset) {
-    const now = new Date();
-    const start = new Date(now.getFullYear(), now.getMonth() + offset, 1, 0, 0, 0, 0);
-    const end = new Date(start.getFullYear(), start.getMonth() + 1, 0, 23, 59, 59, 999);
-    const fmt = new Intl.DateTimeFormat('id-ID', { month: 'long', year: 'numeric' });
-    const suffix = offset === 0 ? ' (Bulan Ini)' : offset === -1 ? ' (Bulan Lalu)' : '';
-    return {
-      start,
-      end,
-      label: `${fmt.format(start)}${suffix}`
-    };
-  }
-
-  function getFilteredMatches() {
-    const all = getAllMatches();
-    if (periodMode === 'all') {
-      return { all, matches: all, rangeLabel: 'Semua Waktu' };
-    }
-    const range = periodMode === 'week' ? getWeekRange(weekOffset) : getMonthRange(monthOffset);
-    const sMs = range.start.getTime();
-    const eMs = range.end.getTime();
-    const filtered = all.filter(m => {
-      const t = new Date(m.date).getTime();
-      return t >= sMs && t <= eMs;
-    });
-    return { all, matches: filtered, rangeLabel: range.label };
-  }
-
   function computeLeaderboard(matches) {
     const map = new Map();
     for (const match of matches) {
@@ -2255,42 +1826,29 @@ button:focus-visible{outline:2px solid #fff;outline-offset:-3px}
         if (p.lost) entry.losses += 1;
       }
     }
-    return Array.from(map.values()).sort((a, b) => {
-      if (sortMode === 'points') {
-        return (
-          b.totalScore - a.totalScore ||
-          b.losses - a.losses ||
-          b.games - a.games ||
-          a.name.localeCompare(b.name, 'id')
-        );
-      }
-      return (
-        b.losses - a.losses ||
-        b.totalScore - a.totalScore ||
-        b.games - a.games ||
-        a.name.localeCompare(b.name, 'id')
-      );
-    });
+    return Array.from(map.values()).sort((a, b) =>
+      b.losses - a.losses ||
+      b.totalScore - a.totalScore ||
+      b.games - a.games ||
+      a.name.localeCompare(b.name, 'id')
+    );
   }
 
   function renderHistoryModal() {
     const body = $('modalBody');
     body.replaceChildren();
     confirmClear = false;
-    const { all, matches, rangeLabel } = getFilteredMatches();
+    const matches = getAllMatches();
     $('clearHistoryBtn').textContent = 'Hapus Riwayat';
-    $('clearHistoryBtn').disabled = all.length === 0;
-    $('copyJsonBtn').disabled = all.length === 0;
+    $('clearHistoryBtn').disabled = matches.length === 0;
     $('saveCurrentBtn').disabled = !hasAnyScore();
 
     const syncBar = document.createElement('div');
-    syncBar.className = 'sync-bar' + (cloudMode !== 'local' ? ' ok' : '');
+    syncBar.className = 'sync-bar' + (cloudMode === 'supabase' ? ' ok' : '');
     const syncText = document.createElement('span');
     if (cloudMode === 'supabase') syncText.textContent = '🟢 Supabase Realtime Aktif (semua device sinkron)';
     else if (supabaseTableMissing) syncText.textContent = '⚠️ Tabel Supabase belum dibuat (jalankan SQL di Supabase)';
-    else if (cloudMode === 'firebase') syncText.textContent = '🔥 Firebase Realtime Aktif (semua device sinkron)';
-    else if (cloudMode === 'netlify') syncText.textContent = '☁️ Cloud Sync Aktif (Netlify antar-device)';
-    else syncText.textContent = '📱 Mode Lokal (periksa koneksi internet untuk sinkron)';
+    else syncText.textContent = '📱 Mode Lokal (menghubungkan ke Supabase...)';
 
     const syncActs = document.createElement('div');
     syncActs.className = 'sync-actions';
@@ -2299,21 +1857,15 @@ button:focus-visible{outline:2px solid #fff;outline-offset:-3px}
     refreshBtn.className = 'session-btn';
     refreshBtn.textContent = '🔄 Sync';
     refreshBtn.onclick = () => {
-      if (cloudMode === 'netlify') {
-        pullNetlifySync(false).then(ok => {
-          showToast(ok ? 'Data terbaru diambil dari Cloud' : 'Gagal terhubung ke Cloud');
-        });
-      } else {
-        pullSupabaseSync(false).then(ok => {
-          if (ok) {
-            startSupabaseRealtime();
-            showToast('Data terbaru diambil dari Supabase');
-          } else {
-            showToast(supabaseTableMissing ? 'Tabel Supabase belum dibuat di SQL Editor' : 'Gagal terhubung ke Supabase');
-          }
-          renderHistoryModal();
-        });
-      }
+      pullSupabaseSync(false).then(ok => {
+        if (ok) {
+          startSupabaseRealtime();
+          showToast('Data terbaru diambil dari Supabase');
+        } else {
+          showToast(supabaseTableMissing ? 'Tabel Supabase belum dibuat di SQL Editor' : 'Gagal terhubung ke Supabase');
+        }
+        renderHistoryModal();
+      });
     };
     syncActs.append(refreshBtn);
 
@@ -2332,7 +1884,7 @@ button:focus-visible{outline:2px solid #fff;outline-offset:-3px}
     liveTitle.textContent = `🎮 Permainan Berjalan (${sessions.length})`;
     const liveSub = document.createElement('div');
     liveSub.className = 'live-sub';
-    liveSub.textContent = 'Bisa buka beberapa game sekaligus • Tersimpan otomatis';
+    liveSub.textContent = 'Bisa buka beberapa game sekaligus • Tersimpan ke Supabase';
     liveLeft.append(liveTitle, liveSub);
 
     const liveBtns = document.createElement('div');
@@ -2347,22 +1899,7 @@ button:focus-visible{outline:2px solid #fff;outline-offset:-3px}
       showToast(`${created.title} dibuka (game sebelumnya tetap aman)`);
     };
 
-    const copyLiveBtn = document.createElement('button');
-    copyLiveBtn.className = 'match-del';
-    copyLiveBtn.textContent = 'Salin JSON';
-    copyLiveBtn.onclick = () => {
-      const payload = sessions.length > 1 ? { activeSessionId, sessions } : state;
-      const liveData = JSON.stringify(payload, null, 2);
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(liveData)
-          .then(() => showToast('JSON permainan berjalan disalin (current-game.json)'))
-          .catch(() => window.prompt('Salin ke current-game.json:', liveData));
-      } else {
-        window.prompt('Salin ke current-game.json:', liveData);
-      }
-    };
-
-    liveBtns.append(addSlotBtn, copyLiveBtn);
+    liveBtns.append(addSlotBtn);
     liveHead.append(liveLeft, liveBtns);
 
     const sessionList = document.createElement('div');
@@ -2445,91 +1982,21 @@ button:focus-visible{outline:2px solid #fff;outline-offset:-3px}
     liveCard.append(liveHead, sessionList);
     body.append(liveCard);
 
-    const tabRow = document.createElement('div');
-    tabRow.className = 'tab-row';
-    [
-      ['all', 'Semua'],
-      ['week', 'Per Minggu'],
-      ['month', 'Per Bulan']
-    ].forEach(([mode, text]) => {
-      const b = document.createElement('button');
-      b.className = 'tab-btn' + (periodMode === mode ? ' active' : '');
-      b.textContent = text;
-      b.onclick = () => {
-        periodMode = mode;
-        renderHistoryModal();
-      };
-      tabRow.append(b);
-    });
-    body.append(tabRow);
-
-    if (periodMode !== 'all') {
-      const nav = document.createElement('div');
-      nav.className = 'period-nav';
-
-      const prev = document.createElement('button');
-      prev.textContent = '◀';
-      prev.setAttribute('aria-label', 'Periode sebelumnya');
-      prev.onclick = () => {
-        if (periodMode === 'week') weekOffset -= 1;
-        else monthOffset -= 1;
-        renderHistoryModal();
-      };
-
-      const lbl = document.createElement('span');
-      lbl.className = 'period-label';
-      lbl.textContent = rangeLabel;
-
-      const next = document.createElement('button');
-      next.textContent = '▶';
-      next.setAttribute('aria-label', 'Periode berikutnya');
-      next.disabled = periodMode === 'week' ? weekOffset >= 0 : monthOffset >= 0;
-      next.onclick = () => {
-        if (periodMode === 'week' && weekOffset < 0) weekOffset += 1;
-        else if (periodMode === 'month' && monthOffset < 0) monthOffset += 1;
-        renderHistoryModal();
-      };
-
-      nav.append(prev, lbl, next);
-      body.append(nav);
-    }
-
-    const sortRow = document.createElement('div');
-    sortRow.className = 'sort-row';
-    [
-      ['points', 'Urut: Poin Terbanyak'],
-      ['losses', 'Urut: Kalah Terbanyak']
-    ].forEach(([mode, text]) => {
-      const b = document.createElement('button');
-      b.className = 'tab-btn' + (sortMode === mode ? ' active' : '');
-      b.textContent = text;
-      b.onclick = () => {
-        sortMode = mode;
-        renderHistoryModal();
-      };
-      sortRow.append(b);
-    });
-    body.append(sortRow);
-
     const note = document.createElement('p');
     note.className = 'modal-note';
-    note.textContent = `Menampilkan ${matches.length} dari ${all.length} game (history.json + browser IndexedDB/localStorage).`;
+    note.textContent = `Total ${matches.length} game tersimpan di Supabase. Diurutkan dari kalah terbanyak sampai kalah terdikit (skor tertinggi = kalah).`;
     body.append(note);
 
     const rankTitle = document.createElement('h3');
     rankTitle.className = 'section-title';
-    rankTitle.textContent = sortMode === 'points'
-      ? 'Peringkat Poin Terbanyak'
-      : 'Riwayat Kalah Terbanyak sampai Terdikit';
+    rankTitle.textContent = 'Riwayat Kalah Terbanyak sampai Terdikit';
     body.append(rankTitle);
 
     const leaderboard = computeLeaderboard(matches);
     if (!leaderboard.length) {
       const empty = document.createElement('div');
       empty.className = 'empty-state';
-      empty.textContent = all.length === 0
-        ? 'Belum ada riwayat tersimpan. Klik "Simpan Game Saat Ini" atau "Save & New Game" setelah bermain, atau isi data di history.json.'
-        : `Belum ada game di periode "${rangeLabel}".`;
+      empty.textContent = 'Belum ada riwayat tersimpan. Klik "Simpan Game Saat Ini" atau "Save & Reset Game Ini" setelah bermain.';
       body.append(empty);
       return;
     }
@@ -2548,12 +2015,8 @@ button:focus-visible{outline:2px solid #fff;outline-offset:-3px}
       const left = document.createElement('div');
       left.className = 'rank-left';
 
-      const isTop = sortMode === 'points'
-        ? (item.totalScore === topPts && topPts !== minPts)
-        : (item.losses > 0 && item.losses === topLosses);
-
       const pos = document.createElement('div');
-      pos.className = 'rank-pos' + (isTop ? ' top' : '');
+      pos.className = 'rank-pos' + (item.losses > 0 && item.losses === topLosses ? ' top' : '');
       pos.textContent = '#' + (idx + 1);
 
       const info = document.createElement('div');
@@ -2625,10 +2088,6 @@ button:focus-visible{outline:2px solid #fff;outline-offset:-3px}
         }
         saveHistory(cloudMode === 'supabase');
         if (cloudMode === 'supabase') sbDeleteMatch(match.id);
-        if (jsonHistory.some(m => m.id === match.id) && !hiddenDefaultIds.includes(match.id)) {
-          hiddenDefaultIds.push(match.id);
-          saveHiddenIds();
-        }
         renderHistoryModal();
         showToast('1 riwayat game dihapus');
       };
@@ -2931,7 +2390,7 @@ button:focus-visible{outline:2px solid #fff;outline-offset:-3px}
       render();
       highlight();
       if (!autoSound || !saved) {
-        showToast(saved ? 'Hasil game disimpan ke Chrome & papan direset' : 'Papan game baru siap');
+        showToast(saved ? 'Hasil game disimpan ke Supabase & papan direset' : 'Papan game baru siap');
       }
     }
   };
@@ -2945,20 +2404,7 @@ button:focus-visible{outline:2px solid #fff;outline-offset:-3px}
     if (autoSound) announceHighestScorer(false);
     if (recordCurrentGame()) {
       renderHistoryModal();
-      showToast('Skor game saat ini disimpan ke Chrome');
-    }
-  };
-
-  $('copyJsonBtn').onclick = () => {
-    const data = JSON.stringify(getAllMatches(), null, 2);
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(data)
-        .then(() => showToast('Data JSON disalin (siap paste ke history.json)'))
-        .catch(() => {
-          window.prompt('Salin JSON ini ke history.json:', data);
-        });
-    } else {
-      window.prompt('Salin JSON ini ke history.json:', data);
+      showToast('Skor game saat ini disimpan ke Supabase');
     }
   };
 
@@ -2974,10 +2420,7 @@ button:focus-visible{outline:2px solid #fff;outline-offset:-3px}
     clearTs = Date.now();
     saveSyncMeta();
     saveHistory(true);
-    hiddenDefaultIds = jsonHistory.map(m => m.id);
-    saveHiddenIds(true);
     if (cloudMode === 'supabase') sbClearAllMatches();
-    else pushCloudNow(true);
     renderHistoryModal();
     showToast('Semua riwayat berhasil dihapus');
   };
@@ -3021,20 +2464,18 @@ button:focus-visible{outline:2px solid #fff;outline-offset:-3px}
 
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') {
-      if (cloudMode === 'supabase' || supabaseTableMissing) pullSupabaseSync(false);
-      else if (cloudMode === 'netlify') pullNetlifySync(false);
+      pullSupabaseSync(false);
     }
   });
   window.addEventListener('focus', () => {
-    if (cloudMode === 'supabase' || supabaseTableMissing) pullSupabaseSync(false);
-    else if (cloudMode === 'netlify') pullNetlifySync(false);
+    pullSupabaseSync(false);
   });
 
   updateAutoSoundLabel();
   updateVoiceUi();
   updateCloudMenuLabel();
   render();
-  loadJsonData();
+  initStorageAndSync();
 })();
 </script>
 </body>
