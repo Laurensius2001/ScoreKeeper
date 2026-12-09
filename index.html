@@ -85,7 +85,7 @@ main{
   margin:0 auto;
   display:flex;
   flex-direction:column;
-  padding:8px 10px calc(82px + env(safe-area-inset-bottom));
+  padding:8px 10px calc(74px + env(safe-area-inset-bottom));
 }
 .controls-bar{
   flex-shrink:0;
@@ -122,7 +122,7 @@ main{
 }
 .round-tools button:disabled{opacity:.3;cursor:default}
 .scroll{
-  flex:1;
+  flex:0 1 auto;
   min-height:0;
   overflow:auto;
   -webkit-overflow-scrolling:touch;
@@ -175,7 +175,7 @@ main{
   display:grid;
   grid-template-columns:repeat(8,minmax(0,1fr));
   gap:4px;
-  margin-top:8px;
+  margin-top:14px;
 }
 .keys button{
   -webkit-appearance:none;
@@ -352,7 +352,7 @@ button:focus-visible{outline:2px solid #fff;outline-offset:-3px}
   margin-top:2px;
 }
 .loss-badge{
-  background:#a52222;
+  background:#555;
   color:#fff;
   font-weight:bold;
   font-size:13px;
@@ -360,7 +360,9 @@ button:focus-visible{outline:2px solid #fff;outline-offset:-3px}
   border-radius:999px;
   white-space:nowrap;
 }
-.loss-badge.zero{background:#2d2d2d;color:#bbb}
+.loss-badge.top{background:#a52222}
+.loss-badge.low{background:#207c40}
+.loss-badge.zero{background:#207c40;color:#fff}
 .match-top{
   display:flex;
   align-items:center;
@@ -428,7 +430,7 @@ button:focus-visible{outline:2px solid #fff;outline-offset:-3px}
   header{padding:0 8px}
   #menuButton{min-width:58px}
   #soundButton{min-width:42px;padding:5px 10px}
-  main{padding:6px 8px calc(82px + env(safe-area-inset-bottom))}
+  main{padding:6px 8px calc(74px + env(safe-area-inset-bottom))}
   .round-tools{gap:6px;font-size:12px}
   .round-tools button{width:26px;height:26px;font-size:17px}
 }
@@ -449,7 +451,7 @@ button:focus-visible{outline:2px solid #fff;outline-offset:-3px}
   <div class="menu" id="menu" hidden>
     <button data-action="player">＋ Add Player</button>
     <button data-action="round">＋ Add Round</button>
-    <button data-action="leaderboard">🏆 Kalah Terbanyak</button>
+    <button data-action="leaderboard">🏆 Riwayat Kalah</button>
     <button data-action="sound" id="autoSoundMenu">🔊 Auto Sound: ON</button>
     <button data-action="new">↻ Save &amp; New Game</button>
   </div>
@@ -478,7 +480,7 @@ button:focus-visible{outline:2px solid #fff;outline-offset:-3px}
 <div class="modal-backdrop" id="historyModal" hidden>
   <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
     <div class="modal-header">
-      <h2 id="modalTitle">🏆 Kalah Terbanyak</h2>
+      <h2 id="modalTitle">🏆 Riwayat Kalah Terbanyak – Terdikit</h2>
       <button class="modal-close" id="closeModal" aria-label="Tutup">✕</button>
     </div>
     <div class="modal-body" id="modalBody"></div>
@@ -760,19 +762,19 @@ button:focus-visible{outline:2px solid #fff;outline-offset:-3px}
 
     const note = document.createElement('p');
     note.className = 'modal-note';
-    note.textContent = `Total ${matchHistory.length} game tersimpan di Chrome (localStorage). Pemain dengan skor akhir tertinggi (merah) dihitung kalah.`;
+    note.textContent = `Total ${matchHistory.length} game tersimpan di Chrome. Diurutkan dari kalah terbanyak sampai kalah terdikit (skor tertinggi = kalah).`;
     body.append(note);
 
     const rankTitle = document.createElement('h3');
     rankTitle.className = 'section-title';
-    rankTitle.textContent = 'Peringkat Kalah Terbanyak';
+    rankTitle.textContent = 'Riwayat Kalah Terbanyak sampai Kalah Terdikit';
     body.append(rankTitle);
 
     const leaderboard = computeLossLeaderboard();
     if (!leaderboard.length) {
       const empty = document.createElement('div');
       empty.className = 'empty-state';
-      empty.textContent = 'Belum ada riwayat game. Klik "Save & New Game" setelah selesai bermain untuk menyimpan hasil ke Chrome.';
+      empty.textContent = 'Belum ada riwayat kalah. Klik "Simpan Game Saat Ini" atau "Save & New Game" setelah bermain untuk menyimpan urutan kalah terbanyak sampai terdikit di Chrome.';
       body.append(empty);
       return;
     }
@@ -780,6 +782,7 @@ button:focus-visible{outline:2px solid #fff;outline-offset:-3px}
     const rankList = document.createElement('div');
     rankList.className = 'rank-list';
     const topLosses = leaderboard[0].losses;
+    const minLosses = leaderboard[leaderboard.length - 1].losses;
 
     leaderboard.forEach((item, idx) => {
       const row = document.createElement('div');
@@ -807,7 +810,12 @@ button:focus-visible{outline:2px solid #fff;outline-offset:-3px}
       left.append(pos, info);
 
       const badge = document.createElement('div');
-      badge.className = 'loss-badge' + (item.losses === 0 ? ' zero' : '');
+      const badgeClass = item.losses === 0
+        ? 'zero'
+        : item.losses === topLosses
+          ? 'top'
+          : (leaderboard.length > 1 && item.losses === minLosses && minLosses < topLosses ? 'low' : '');
+      badge.className = 'loss-badge' + (badgeClass ? ' ' + badgeClass : '');
       badge.textContent = `${item.losses}x Kalah`;
 
       row.append(left, badge);
@@ -817,7 +825,7 @@ button:focus-visible{outline:2px solid #fff;outline-offset:-3px}
 
     const histTitle = document.createElement('h3');
     histTitle.className = 'section-title';
-    histTitle.textContent = 'Riwayat Game Tersimpan';
+    histTitle.textContent = 'Detail Per Game';
     body.append(histTitle);
 
     const matchList = document.createElement('div');
@@ -847,12 +855,14 @@ button:focus-visible{outline:2px solid #fff;outline-offset:-3px}
 
       const scores = document.createElement('div');
       scores.className = 'match-scores';
-      match.players.forEach(p => {
-        const chip = document.createElement('span');
-        chip.className = 'score-chip' + (p.lost ? ' lost' : p.won ? ' won' : '');
-        chip.textContent = `${p.name}: ${p.total}` + (p.lost ? ' (Kalah)' : '');
-        scores.append(chip);
-      });
+      [...match.players]
+        .sort((a, b) => (Number(b.total) || 0) - (Number(a.total) || 0))
+        .forEach(p => {
+          const chip = document.createElement('span');
+          chip.className = 'score-chip' + (p.lost ? ' lost' : p.won ? ' won' : '');
+          chip.textContent = `${p.name}: ${p.total}` + (p.lost ? ' (Kalah)' : '');
+          scores.append(chip);
+        });
 
       card.append(top, scores);
       matchList.append(card);
