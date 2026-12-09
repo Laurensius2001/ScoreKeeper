@@ -351,18 +351,141 @@ button:focus-visible{outline:2px solid #fff;outline-offset:-3px}
   color:#aaa;
   margin-top:2px;
 }
-.loss-badge{
-  background:#555;
+.rank-badges{
+  display:flex;
+  align-items:center;
+  gap:6px;
+  flex-shrink:0;
+  flex-wrap:wrap;
+  justify-content:flex-end;
+}
+.pts-badge,.loss-badge{
+  background:#3a3a3a;
   color:#fff;
   font-weight:bold;
-  font-size:13px;
-  padding:5px 10px;
+  font-size:12px;
+  padding:5px 9px;
   border-radius:999px;
   white-space:nowrap;
 }
-.loss-badge.top{background:#a52222}
-.loss-badge.low{background:#207c40}
-.loss-badge.zero{background:#207c40;color:#fff}
+.pts-badge.top,.loss-badge.top{background:#a52222}
+.pts-badge.low,.loss-badge.low,.loss-badge.zero{background:#207c40;color:#fff}
+.tab-row{
+  display:grid;
+  grid-template-columns:repeat(3,1fr);
+  gap:6px;
+}
+.sort-row{
+  display:grid;
+  grid-template-columns:repeat(2,1fr);
+  gap:6px;
+}
+.tab-btn{
+  border:1px solid #353535;
+  background:#222;
+  color:#ccc;
+  border-radius:8px;
+  padding:8px 6px;
+  font-size:13px;
+  font-weight:600;
+}
+.tab-btn.active{
+  background:#207c40;
+  border-color:#27944d;
+  color:#fff;
+}
+.period-nav{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:8px;
+  background:#1e1e1e;
+  border:1px solid #303030;
+  border-radius:10px;
+  padding:6px 10px;
+}
+.period-nav button{
+  width:30px;
+  height:30px;
+  border:0;
+  border-radius:8px;
+  background:#2f2f2f;
+  color:#fff;
+  font-size:14px;
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  flex-shrink:0;
+}
+.period-nav button:disabled{opacity:.3;cursor:default}
+.period-label{
+  font-size:13px;
+  font-weight:600;
+  text-align:center;
+  color:#eee;
+}
+.live-card{
+  background:#1c251f;
+  border:1px solid #2d4c37;
+  border-radius:10px;
+  padding:10px 12px;
+}
+.live-head{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:8px;
+  margin-bottom:8px;
+}
+.live-title{
+  font-size:13px;
+  font-weight:bold;
+  color:#9be2b2;
+}
+.live-sub{
+  font-size:11px;
+  color:#9ab8a4;
+}
+.session-list{
+  display:flex;
+  flex-direction:column;
+  gap:8px;
+}
+.session-item{
+  background:#18201b;
+  border:1px solid #2b3f32;
+  border-radius:8px;
+  padding:8px 10px;
+}
+.session-item.active{
+  border-color:#2ea057;
+  background:#1f2d24;
+}
+.session-top{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:6px;
+  margin-bottom:6px;
+  font-size:12px;
+  color:#cbead5;
+}
+.session-actions{
+  display:flex;
+  gap:6px;
+  align-items:center;
+}
+.session-btn{
+  background:#2d3d33;
+  border:0;
+  border-radius:6px;
+  padding:4px 8px;
+  font-size:11px;
+  color:#fff;
+  font-weight:600;
+}
+.session-btn.on{background:#207c40}
+.session-btn.del:hover{background:#a52222}
 .match-top{
   display:flex;
   align-items:center;
@@ -451,9 +574,10 @@ button:focus-visible{outline:2px solid #fff;outline-offset:-3px}
   <div class="menu" id="menu" hidden>
     <button data-action="player">＋ Add Player</button>
     <button data-action="round">＋ Add Round</button>
-    <button data-action="leaderboard">🏆 Riwayat Kalah</button>
+    <button data-action="leaderboard">🏆 Riwayat Poin &amp; Kalah</button>
+    <button data-action="newslot">🆕 Tambah Meja / Game Baru</button>
     <button data-action="sound" id="autoSoundMenu">🔊 Auto Sound: ON</button>
-    <button data-action="new">↻ Save &amp; New Game</button>
+    <button data-action="new">↻ Save &amp; Reset Game Ini</button>
   </div>
 </header>
 
@@ -480,12 +604,13 @@ button:focus-visible{outline:2px solid #fff;outline-offset:-3px}
 <div class="modal-backdrop" id="historyModal" hidden>
   <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
     <div class="modal-header">
-      <h2 id="modalTitle">🏆 Riwayat Kalah Terbanyak – Terdikit</h2>
+      <h2 id="modalTitle">🏆 Riwayat Poin &amp; Kalah</h2>
       <button class="modal-close" id="closeModal" aria-label="Tutup">✕</button>
     </div>
     <div class="modal-body" id="modalBody"></div>
     <div class="modal-footer">
       <button class="btn-action primary" id="saveCurrentBtn">Simpan Game Saat Ini</button>
+      <button class="btn-action" id="copyJsonBtn">Salin JSON</button>
       <button class="btn-action danger" id="clearHistoryBtn">Hapus Riwayat</button>
     </div>
   </div>
@@ -498,41 +623,240 @@ button:focus-visible{outline:2px solid #fff;outline-offset:-3px}
   'use strict';
   const $ = id => document.getElementById(id);
   const STATE_KEY = 'offline-scorekeeper-v1';
+  const SESSIONS_KEY = 'c211-scorekeeper-sessions-v1';
   const HISTORY_KEY = 'c211-scorekeeper-history-v1';
+  const HIDDEN_KEY = 'c211-scorekeeper-hidden-v1';
   const SOUND_KEY = 'c211-scorekeeper-sound-v1';
+  const IDB_NAME = 'c211-scorekeeper-db';
+  const IDB_STORE = 'kv';
 
-  let state = {
-    names: ['14', 'rafi', 'loren', 'suns'],
-    rounds: Array.from({ length: 7 }, () => [0, 0, 0, 0])
-  };
-  let matchHistory = [];
+  function makeEmptyState(names) {
+    const cleanNames = Array.isArray(names) && names.length ? [...names] : ['14', 'rafi', 'loren', 'suns'];
+    return {
+      names: cleanNames,
+      rounds: Array.from({ length: 7 }, () => cleanNames.map(() => 0))
+    };
+  }
+
+  let sessions = [{
+    id: 'game-1',
+    title: 'Game 1',
+    updatedAt: new Date().toISOString(),
+    state: makeEmptyState()
+  }];
+  let activeSessionId = 'game-1';
+  let state = sessions[0].state;
+  let localHistory = [];
+  let jsonHistory = [];
+  let hiddenDefaultIds = [];
+  let periodMode = 'all';
+  let sortMode = 'points';
+  let weekOffset = 0;
+  let monthOffset = 0;
   let autoSound = true;
   let audioCtx = null;
   let r = 0, c = 0, active = false, fresh = true, undoStack = [];
   let toastTimer = null, confirmClear = false;
+  let hasLocalBoard = false;
+  let hasLocalHistory = false;
+  let userEditedState = false;
+  let userEditedHistory = false;
+  let lsAvailable = false;
 
   try {
-    const s = JSON.parse(localStorage.getItem(STATE_KEY));
-    if (
+    const probeKey = '__c211_probe__';
+    localStorage.setItem(probeKey, '1');
+    localStorage.removeItem(probeKey);
+    lsAvailable = true;
+  } catch (e) {}
+
+  function isValidState(s) {
+    return (
       s &&
-      Array.isArray(s.names) && s.names.length &&
-      Array.isArray(s.rounds) && s.rounds.length &&
+      Array.isArray(s.names) && s.names.length > 0 &&
+      Array.isArray(s.rounds) && s.rounds.length > 0 &&
       s.rounds.every(a => Array.isArray(a) && a.length === s.names.length && a.every(Number.isSafeInteger))
-    ) {
-      state = s;
+    );
+  }
+
+  function sanitizeMatches(arr) {
+    if (!Array.isArray(arr)) return [];
+    return arr.filter(item =>
+      item &&
+      typeof item.date === 'string' &&
+      !Number.isNaN(new Date(item.date).getTime()) &&
+      Array.isArray(item.players) &&
+      item.players.length > 0
+    ).map((item, idx) => ({
+      ...item,
+      id: item.id != null ? String(item.id) : `legacy-${item.date}-${idx}`
+    }));
+  }
+
+  function toBase64(str) {
+    const bytes = new TextEncoder().encode(str);
+    let bin = '';
+    bytes.forEach(b => { bin += String.fromCharCode(b); });
+    return btoa(bin);
+  }
+
+  function fromBase64(b64) {
+    const bin = atob(b64);
+    const bytes = Uint8Array.from(bin, ch => ch.charCodeAt(0));
+    return new TextDecoder().decode(bytes);
+  }
+
+  function isValidSessionsPayload(p) {
+    return (
+      p &&
+      Array.isArray(p.sessions) &&
+      p.sessions.length > 0 &&
+      p.sessions.every(item => item && typeof item.id === 'string' && isValidState(item.state))
+    );
+  }
+
+  function applySessionsPayload(p) {
+    sessions = p.sessions.map((item, idx) => ({
+      id: String(item.id),
+      title: String(item.title || ('Game ' + (idx + 1))),
+      updatedAt: item.updatedAt || new Date().toISOString(),
+      state: item.state
+    }));
+    const found = sessions.find(s => s.id === p.activeSessionId) || sessions[0];
+    activeSessionId = found.id;
+    state = found.state;
+  }
+
+  function getActiveSession() {
+    let found = sessions.find(s => s.id === activeSessionId);
+    if (!found) {
+      found = sessions[0];
+      activeSessionId = found.id;
+    }
+    found.state = state;
+    return found;
+  }
+
+  function switchSession(id) {
+    const target = sessions.find(s => s.id === id);
+    if (!target) return;
+    getActiveSession();
+    activeSessionId = target.id;
+    state = target.state;
+    undoStack = [];
+    r = 0; c = 0; active = false; fresh = true;
+    saveState();
+    render();
+  }
+
+  function createNewSession(customNames) {
+    getActiveSession();
+    const nextNum = sessions.length + 1;
+    const newId = 'game-' + Date.now() + '-' + Math.random().toString(36).slice(2, 5);
+    const newSess = {
+      id: newId,
+      title: 'Game ' + nextNum,
+      updatedAt: new Date().toISOString(),
+      state: makeEmptyState(customNames || state.names)
+    };
+    sessions.push(newSess);
+    activeSessionId = newSess.id;
+    state = newSess.state;
+    undoStack = [];
+    r = 0; c = 0; active = false; fresh = true;
+    saveState();
+    render();
+    return newSess;
+  }
+
+  function syncHashFallback() {
+    if (lsAvailable || typeof history === 'undefined' || !history.replaceState) return;
+    try {
+      const activeSess = getActiveSession();
+      const payload = JSON.stringify({
+        sessions,
+        activeSessionId: activeSess.id,
+        localHistory,
+        hiddenDefaultIds
+      });
+      const encoded = toBase64(payload);
+      if (encoded.length < 30000) {
+        history.replaceState(null, '', '#d=' + encoded);
+      }
+    } catch (e) {}
+  }
+
+  function openIdb() {
+    return new Promise(resolve => {
+      if (!('indexedDB' in window)) return resolve(null);
+      try {
+        const req = indexedDB.open(IDB_NAME, 1);
+        req.onupgradeneeded = () => {
+          const db = req.result;
+          if (!db.objectStoreNames.contains(IDB_STORE)) {
+            db.createObjectStore(IDB_STORE);
+          }
+        };
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => resolve(null);
+      } catch (e) {
+        resolve(null);
+      }
+    });
+  }
+
+  const idbPromise = openIdb();
+
+  function idbSet(key, val) {
+    idbPromise.then(db => {
+      if (!db) return;
+      try {
+        const tx = db.transaction(IDB_STORE, 'readwrite');
+        tx.objectStore(IDB_STORE).put(val, key);
+      } catch (e) {}
+    });
+  }
+
+  function idbGet(key) {
+    return idbPromise.then(db => new Promise(resolve => {
+      if (!db) return resolve(undefined);
+      try {
+        const tx = db.transaction(IDB_STORE, 'readonly');
+        const req = tx.objectStore(IDB_STORE).get(key);
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => resolve(undefined);
+      } catch (e) {
+        resolve(undefined);
+      }
+    }));
+  }
+
+  try {
+    const sp = JSON.parse(localStorage.getItem(SESSIONS_KEY));
+    if (isValidSessionsPayload(sp)) {
+      applySessionsPayload(sp);
+      hasLocalBoard = true;
+    } else {
+      const s = JSON.parse(localStorage.getItem(STATE_KEY));
+      if (isValidState(s)) {
+        sessions[0].state = s;
+        state = s;
+        hasLocalBoard = true;
+      }
     }
   } catch (e) {}
 
   try {
-    const h = JSON.parse(localStorage.getItem(HISTORY_KEY));
-    if (Array.isArray(h)) {
-      matchHistory = h.filter(item =>
-        item &&
-        typeof item.date === 'string' &&
-        Array.isArray(item.players) &&
-        item.players.length > 0
-      );
+    const rawH = localStorage.getItem(HISTORY_KEY);
+    if (rawH !== null) {
+      localHistory = sanitizeMatches(JSON.parse(rawH));
+      hasLocalHistory = true;
     }
+  } catch (e) {}
+
+  try {
+    const hd = JSON.parse(localStorage.getItem(HIDDEN_KEY));
+    if (Array.isArray(hd)) hiddenDefaultIds = hd.map(String);
   } catch (e) {}
 
   try {
@@ -540,12 +864,136 @@ button:focus-visible{outline:2px solid #fff;outline-offset:-3px}
     if (sPref === '0') autoSound = false;
   } catch (e) {}
 
+  try {
+    if (location.hash && location.hash.startsWith('#d=')) {
+      const parsed = JSON.parse(fromBase64(location.hash.slice(3)));
+      if (!hasLocalBoard) {
+        if (isValidSessionsPayload(parsed)) {
+          applySessionsPayload(parsed);
+          hasLocalBoard = true;
+        } else if (isValidState(parsed?.state)) {
+          sessions[0].state = parsed.state;
+          state = parsed.state;
+          hasLocalBoard = true;
+        }
+      }
+      if (!hasLocalHistory && Array.isArray(parsed?.localHistory)) {
+        localHistory = sanitizeMatches(parsed.localHistory);
+        hasLocalHistory = true;
+      }
+      if (Array.isArray(parsed?.hiddenDefaultIds) && !hiddenDefaultIds.length) {
+        hiddenDefaultIds = parsed.hiddenDefaultIds.map(String);
+      }
+    }
+  } catch (e) {}
+
   function saveState() {
-    try { localStorage.setItem(STATE_KEY, JSON.stringify(state)); } catch (e) {}
+    userEditedState = true;
+    const activeSess = getActiveSession();
+    activeSess.updatedAt = new Date().toISOString();
+    const sessionsPayload = { activeSessionId, sessions };
+    try {
+      localStorage.setItem(SESSIONS_KEY, JSON.stringify(sessionsPayload));
+      localStorage.setItem(STATE_KEY, JSON.stringify(state));
+    } catch (e) {}
+    idbSet(SESSIONS_KEY, sessionsPayload);
+    idbSet(STATE_KEY, state);
+    syncHashFallback();
   }
 
   function saveHistory() {
-    try { localStorage.setItem(HISTORY_KEY, JSON.stringify(matchHistory)); } catch (e) {}
+    userEditedHistory = true;
+    try { localStorage.setItem(HISTORY_KEY, JSON.stringify(localHistory)); } catch (e) {}
+    idbSet(HISTORY_KEY, localHistory);
+    syncHashFallback();
+  }
+
+  function saveHiddenIds() {
+    try { localStorage.setItem(HIDDEN_KEY, JSON.stringify(hiddenDefaultIds)); } catch (e) {}
+    idbSet(HIDDEN_KEY, hiddenDefaultIds);
+    syncHashFallback();
+  }
+
+  function getAllMatches() {
+    const hiddenSet = new Set(hiddenDefaultIds);
+    const seen = new Set();
+    const merged = [];
+    for (const m of localHistory) {
+      if (!seen.has(m.id)) {
+        seen.add(m.id);
+        merged.push(m);
+      }
+    }
+    for (const m of jsonHistory) {
+      if (!hiddenSet.has(m.id) && !seen.has(m.id)) {
+        seen.add(m.id);
+        merged.push(m);
+      }
+    }
+    return merged.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+  }
+
+  function loadJsonData() {
+    Promise.all([
+      idbGet(SESSIONS_KEY),
+      idbGet(STATE_KEY),
+      idbGet(HISTORY_KEY),
+      idbGet(HIDDEN_KEY)
+    ]).then(([idbSessions, idbState, idbHistory, idbHidden]) => {
+      let changed = false;
+      if (!hasLocalBoard && !userEditedState) {
+        if (isValidSessionsPayload(idbSessions)) {
+          applySessionsPayload(idbSessions);
+          hasLocalBoard = true;
+          changed = true;
+        } else if (isValidState(idbState)) {
+          sessions[0].state = idbState;
+          state = idbState;
+          hasLocalBoard = true;
+          changed = true;
+        }
+      }
+      if (!hasLocalHistory && !userEditedHistory && Array.isArray(idbHistory)) {
+        localHistory = sanitizeMatches(idbHistory);
+        hasLocalHistory = true;
+        changed = true;
+      }
+      if (!hiddenDefaultIds.length && Array.isArray(idbHidden)) {
+        hiddenDefaultIds = idbHidden.map(String);
+      }
+      if (changed) {
+        render();
+        if (!$('historyModal').hidden) renderHistoryModal();
+      }
+      if (typeof fetch !== 'function') return;
+      if (!hasLocalBoard && !userEditedState) {
+        fetch('current-game.json', { cache: 'no-store' })
+          .then(res => (res.ok ? res.json() : null))
+          .then(data => {
+            if (hasLocalBoard || userEditedState || !data) return;
+            if (isValidSessionsPayload(data)) {
+              applySessionsPayload(data);
+              render();
+              if (!$('historyModal').hidden) renderHistoryModal();
+            } else if (isValidState(data)) {
+              sessions[0].state = data;
+              state = data;
+              render();
+              if (!$('historyModal').hidden) renderHistoryModal();
+            }
+          })
+          .catch(() => {});
+      }
+    });
+
+    if (typeof fetch !== 'function') return;
+    fetch('history.json', { cache: 'no-store' })
+      .then(res => (res.ok ? res.json() : []))
+      .then(data => {
+        jsonHistory = sanitizeMatches(data);
+        if (!$('historyModal').hidden) renderHistoryModal();
+      })
+      .catch(() => {});
   }
 
   function showToast(msg) {
@@ -704,8 +1152,8 @@ button:focus-visible{outline:2px solid #fff;outline-offset:-3px}
       lost: hi !== lo && totals[j] === hi,
       won: hi !== lo && totals[j] === lo
     }));
-    matchHistory.unshift({
-      id: Date.now() + Math.random(),
+    localHistory.unshift({
+      id: 'm-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6),
       date: new Date().toISOString(),
       roundsCount: state.rounds.length,
       players
@@ -728,9 +1176,55 @@ button:focus-visible{outline:2px solid #fff;outline-offset:-3px}
     }
   }
 
-  function computeLossLeaderboard() {
+  function getWeekRange(offset) {
+    const now = new Date();
+    const start = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const day = start.getDay();
+    const diff = (day === 0 ? -6 : 1 - day) + offset * 7;
+    start.setDate(start.getDate() + diff);
+    start.setHours(0, 0, 0, 0);
+    const end = new Date(start.getFullYear(), start.getMonth(), start.getDate() + 6, 23, 59, 59, 999);
+    const fmt = new Intl.DateTimeFormat('id-ID', { day: 'numeric', month: 'short' });
+    const yearTxt = start.getFullYear() === end.getFullYear() ? ' ' + end.getFullYear() : '';
+    const suffix = offset === 0 ? ' (Minggu Ini)' : offset === -1 ? ' (Minggu Lalu)' : '';
+    return {
+      start,
+      end,
+      label: `${fmt.format(start)} – ${fmt.format(end)}${yearTxt}${suffix}`
+    };
+  }
+
+  function getMonthRange(offset) {
+    const now = new Date();
+    const start = new Date(now.getFullYear(), now.getMonth() + offset, 1, 0, 0, 0, 0);
+    const end = new Date(start.getFullYear(), start.getMonth() + 1, 0, 23, 59, 59, 999);
+    const fmt = new Intl.DateTimeFormat('id-ID', { month: 'long', year: 'numeric' });
+    const suffix = offset === 0 ? ' (Bulan Ini)' : offset === -1 ? ' (Bulan Lalu)' : '';
+    return {
+      start,
+      end,
+      label: `${fmt.format(start)}${suffix}`
+    };
+  }
+
+  function getFilteredMatches() {
+    const all = getAllMatches();
+    if (periodMode === 'all') {
+      return { all, matches: all, rangeLabel: 'Semua Waktu' };
+    }
+    const range = periodMode === 'week' ? getWeekRange(weekOffset) : getMonthRange(monthOffset);
+    const sMs = range.start.getTime();
+    const eMs = range.end.getTime();
+    const filtered = all.filter(m => {
+      const t = new Date(m.date).getTime();
+      return t >= sMs && t <= eMs;
+    });
+    return { all, matches: filtered, rangeLabel: range.label };
+  }
+
+  function computeLeaderboard(matches) {
     const map = new Map();
-    for (const match of matchHistory) {
+    for (const match of matches) {
       for (const p of match.players) {
         const cleanName = String(p.name || 'Player').trim() || 'Player';
         const key = cleanName.toLowerCase();
@@ -744,45 +1238,254 @@ button:focus-visible{outline:2px solid #fff;outline-offset:-3px}
         if (p.lost) entry.losses += 1;
       }
     }
-    return Array.from(map.values()).sort((a, b) =>
-      b.losses - a.losses ||
-      b.totalScore - a.totalScore ||
-      b.games - a.games ||
-      a.name.localeCompare(b.name, 'id')
-    );
+    return Array.from(map.values()).sort((a, b) => {
+      if (sortMode === 'points') {
+        return (
+          b.totalScore - a.totalScore ||
+          b.losses - a.losses ||
+          b.games - a.games ||
+          a.name.localeCompare(b.name, 'id')
+        );
+      }
+      return (
+        b.losses - a.losses ||
+        b.totalScore - a.totalScore ||
+        b.games - a.games ||
+        a.name.localeCompare(b.name, 'id')
+      );
+    });
   }
 
   function renderHistoryModal() {
     const body = $('modalBody');
     body.replaceChildren();
     confirmClear = false;
+    const { all, matches, rangeLabel } = getFilteredMatches();
     $('clearHistoryBtn').textContent = 'Hapus Riwayat';
-    $('clearHistoryBtn').disabled = matchHistory.length === 0;
+    $('clearHistoryBtn').disabled = all.length === 0;
+    $('copyJsonBtn').disabled = all.length === 0;
     $('saveCurrentBtn').disabled = !hasAnyScore();
+
+    const liveCard = document.createElement('div');
+    liveCard.className = 'live-card';
+
+    const liveHead = document.createElement('div');
+    liveHead.className = 'live-head';
+
+    const liveLeft = document.createElement('div');
+    const liveTitle = document.createElement('div');
+    liveTitle.className = 'live-title';
+    liveTitle.textContent = `🎮 Permainan Berjalan (${sessions.length})`;
+    const liveSub = document.createElement('div');
+    liveSub.className = 'live-sub';
+    liveSub.textContent = 'Bisa buka beberapa game sekaligus • Tersimpan otomatis';
+    liveLeft.append(liveTitle, liveSub);
+
+    const liveBtns = document.createElement('div');
+    liveBtns.className = 'session-actions';
+
+    const addSlotBtn = document.createElement('button');
+    addSlotBtn.className = 'session-btn on';
+    addSlotBtn.textContent = '＋ Game Baru';
+    addSlotBtn.onclick = () => {
+      const created = createNewSession();
+      closeHistoryModal();
+      showToast(`${created.title} dibuka (game sebelumnya tetap aman)`);
+    };
+
+    const copyLiveBtn = document.createElement('button');
+    copyLiveBtn.className = 'match-del';
+    copyLiveBtn.textContent = 'Salin JSON';
+    copyLiveBtn.onclick = () => {
+      const payload = sessions.length > 1 ? { activeSessionId, sessions } : state;
+      const liveData = JSON.stringify(payload, null, 2);
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(liveData)
+          .then(() => showToast('JSON permainan berjalan disalin (current-game.json)'))
+          .catch(() => window.prompt('Salin ke current-game.json:', liveData));
+      } else {
+        window.prompt('Salin ke current-game.json:', liveData);
+      }
+    };
+
+    liveBtns.append(addSlotBtn, copyLiveBtn);
+    liveHead.append(liveLeft, liveBtns);
+
+    const sessionList = document.createElement('div');
+    sessionList.className = 'session-list';
+    sessions.forEach(sess => {
+      const isCurrent = sess.id === activeSessionId;
+      const itemEl = document.createElement('div');
+      itemEl.className = 'session-item' + (isCurrent ? ' active' : '');
+
+      const sTop = document.createElement('div');
+      sTop.className = 'session-top';
+
+      const sLabel = document.createElement('span');
+      sLabel.textContent = `${sess.title} • ${sess.state.names.length} pemain • ${sess.state.rounds.length} ronde`;
+
+      const sActs = document.createElement('div');
+      sActs.className = 'session-actions';
+
+      if (isCurrent) {
+        const curBadge = document.createElement('span');
+        curBadge.className = 'session-btn on';
+        curBadge.textContent = 'Aktif';
+        sActs.append(curBadge);
+      } else {
+        const openBtn = document.createElement('button');
+        openBtn.className = 'session-btn';
+        openBtn.textContent = 'Buka';
+        openBtn.onclick = () => {
+          switchSession(sess.id);
+          closeHistoryModal();
+          showToast(`Beralih ke ${sess.title}`);
+        };
+        sActs.append(openBtn);
+      }
+
+      if (sessions.length > 1) {
+        const delSessBtn = document.createElement('button');
+        delSessBtn.className = 'session-btn del';
+        delSessBtn.textContent = '✕';
+        delSessBtn.setAttribute('aria-label', 'Hapus ' + sess.title);
+        delSessBtn.onclick = () => {
+          sessions = sessions.filter(s => s.id !== sess.id);
+          if (activeSessionId === sess.id) {
+            activeSessionId = sessions[0].id;
+            state = sessions[0].state;
+            undoStack = [];
+            r = 0; c = 0; active = false; fresh = true;
+          }
+          saveState();
+          render();
+          renderHistoryModal();
+          showToast(`${sess.title} dihapus`);
+        };
+        sActs.append(delSessBtn);
+      }
+
+      sTop.append(sLabel, sActs);
+
+      const sTotals = sess.state.names.map((_, j) => sess.state.rounds.reduce((a, row) => a + row[j], 0));
+      const sHi = Math.max(...sTotals);
+      const sLo = Math.min(...sTotals);
+      const sScores = document.createElement('div');
+      sScores.className = 'match-scores';
+      sess.state.names
+        .map((n, j) => ({ name: n.trim() || ('Player ' + (j + 1)), total: sTotals[j] }))
+        .sort((a, b) => b.total - a.total)
+        .forEach(p => {
+          const chip = document.createElement('span');
+          const isLost = sHi !== sLo && p.total === sHi;
+          const isWon = sHi !== sLo && p.total === sLo;
+          chip.className = 'score-chip' + (isLost ? ' lost' : isWon ? ' won' : '');
+          chip.textContent = `${p.name}: ${p.total}`;
+          sScores.append(chip);
+        });
+
+      itemEl.append(sTop, sScores);
+      sessionList.append(itemEl);
+    });
+
+    liveCard.append(liveHead, sessionList);
+    body.append(liveCard);
+
+    const tabRow = document.createElement('div');
+    tabRow.className = 'tab-row';
+    [
+      ['all', 'Semua'],
+      ['week', 'Per Minggu'],
+      ['month', 'Per Bulan']
+    ].forEach(([mode, text]) => {
+      const b = document.createElement('button');
+      b.className = 'tab-btn' + (periodMode === mode ? ' active' : '');
+      b.textContent = text;
+      b.onclick = () => {
+        periodMode = mode;
+        renderHistoryModal();
+      };
+      tabRow.append(b);
+    });
+    body.append(tabRow);
+
+    if (periodMode !== 'all') {
+      const nav = document.createElement('div');
+      nav.className = 'period-nav';
+
+      const prev = document.createElement('button');
+      prev.textContent = '◀';
+      prev.setAttribute('aria-label', 'Periode sebelumnya');
+      prev.onclick = () => {
+        if (periodMode === 'week') weekOffset -= 1;
+        else monthOffset -= 1;
+        renderHistoryModal();
+      };
+
+      const lbl = document.createElement('span');
+      lbl.className = 'period-label';
+      lbl.textContent = rangeLabel;
+
+      const next = document.createElement('button');
+      next.textContent = '▶';
+      next.setAttribute('aria-label', 'Periode berikutnya');
+      next.disabled = periodMode === 'week' ? weekOffset >= 0 : monthOffset >= 0;
+      next.onclick = () => {
+        if (periodMode === 'week' && weekOffset < 0) weekOffset += 1;
+        else if (periodMode === 'month' && monthOffset < 0) monthOffset += 1;
+        renderHistoryModal();
+      };
+
+      nav.append(prev, lbl, next);
+      body.append(nav);
+    }
+
+    const sortRow = document.createElement('div');
+    sortRow.className = 'sort-row';
+    [
+      ['points', 'Urut: Poin Terbanyak'],
+      ['losses', 'Urut: Kalah Terbanyak']
+    ].forEach(([mode, text]) => {
+      const b = document.createElement('button');
+      b.className = 'tab-btn' + (sortMode === mode ? ' active' : '');
+      b.textContent = text;
+      b.onclick = () => {
+        sortMode = mode;
+        renderHistoryModal();
+      };
+      sortRow.append(b);
+    });
+    body.append(sortRow);
 
     const note = document.createElement('p');
     note.className = 'modal-note';
-    note.textContent = `Total ${matchHistory.length} game tersimpan di Chrome. Diurutkan dari kalah terbanyak sampai kalah terdikit (skor tertinggi = kalah).`;
+    note.textContent = `Menampilkan ${matches.length} dari ${all.length} game (history.json + browser IndexedDB/localStorage).`;
     body.append(note);
 
     const rankTitle = document.createElement('h3');
     rankTitle.className = 'section-title';
-    rankTitle.textContent = 'Riwayat Kalah Terbanyak sampai Kalah Terdikit';
+    rankTitle.textContent = sortMode === 'points'
+      ? 'Peringkat Poin Terbanyak'
+      : 'Riwayat Kalah Terbanyak sampai Terdikit';
     body.append(rankTitle);
 
-    const leaderboard = computeLossLeaderboard();
+    const leaderboard = computeLeaderboard(matches);
     if (!leaderboard.length) {
       const empty = document.createElement('div');
       empty.className = 'empty-state';
-      empty.textContent = 'Belum ada riwayat kalah. Klik "Simpan Game Saat Ini" atau "Save & New Game" setelah bermain untuk menyimpan urutan kalah terbanyak sampai terdikit di Chrome.';
+      empty.textContent = all.length === 0
+        ? 'Belum ada riwayat tersimpan. Klik "Simpan Game Saat Ini" atau "Save & New Game" setelah bermain, atau isi data di history.json.'
+        : `Belum ada game di periode "${rangeLabel}".`;
       body.append(empty);
       return;
     }
 
     const rankList = document.createElement('div');
     rankList.className = 'rank-list';
-    const topLosses = leaderboard[0].losses;
-    const minLosses = leaderboard[leaderboard.length - 1].losses;
+    const topPts = Math.max(...leaderboard.map(x => x.totalScore));
+    const minPts = Math.min(...leaderboard.map(x => x.totalScore));
+    const topLosses = Math.max(...leaderboard.map(x => x.losses));
+    const minLosses = Math.min(...leaderboard.map(x => x.losses));
 
     leaderboard.forEach((item, idx) => {
       const row = document.createElement('div');
@@ -791,8 +1494,12 @@ button:focus-visible{outline:2px solid #fff;outline-offset:-3px}
       const left = document.createElement('div');
       left.className = 'rank-left';
 
+      const isTop = sortMode === 'points'
+        ? (item.totalScore === topPts && topPts !== minPts)
+        : (item.losses > 0 && item.losses === topLosses);
+
       const pos = document.createElement('div');
-      pos.className = 'rank-pos' + (item.losses > 0 && item.losses === topLosses ? ' top' : '');
+      pos.className = 'rank-pos' + (isTop ? ' top' : '');
       pos.textContent = '#' + (idx + 1);
 
       const info = document.createElement('div');
@@ -802,23 +1509,35 @@ button:focus-visible{outline:2px solid #fff;outline-offset:-3px}
       nameEl.className = 'rank-name';
       nameEl.textContent = item.name;
 
+      const avg = item.games ? Math.round((item.totalScore / item.games) * 10) / 10 : 0;
       const meta = document.createElement('div');
       meta.className = 'rank-meta';
-      meta.textContent = `${item.games} game • Total skor ${item.totalScore}`;
+      meta.textContent = `${item.games} game • Rata-rata ${avg} poin`;
 
       info.append(nameEl, meta);
       left.append(pos, info);
 
-      const badge = document.createElement('div');
-      const badgeClass = item.losses === 0
+      const badges = document.createElement('div');
+      badges.className = 'rank-badges';
+
+      const ptsBadge = document.createElement('div');
+      const ptsClass = topPts !== minPts
+        ? (item.totalScore === topPts ? 'top' : (item.totalScore === minPts ? 'low' : ''))
+        : '';
+      ptsBadge.className = 'pts-badge' + (ptsClass ? ' ' + ptsClass : '');
+      ptsBadge.textContent = `${item.totalScore} Poin`;
+
+      const lossBadge = document.createElement('div');
+      const lossClass = item.losses === 0
         ? 'zero'
         : item.losses === topLosses
           ? 'top'
           : (leaderboard.length > 1 && item.losses === minLosses && minLosses < topLosses ? 'low' : '');
-      badge.className = 'loss-badge' + (badgeClass ? ' ' + badgeClass : '');
-      badge.textContent = `${item.losses}x Kalah`;
+      lossBadge.className = 'loss-badge' + (lossClass ? ' ' + lossClass : '');
+      lossBadge.textContent = `${item.losses}x Kalah`;
 
-      row.append(left, badge);
+      badges.append(ptsBadge, lossBadge);
+      row.append(left, badges);
       rankList.append(row);
     });
     body.append(rankList);
@@ -831,7 +1550,7 @@ button:focus-visible{outline:2px solid #fff;outline-offset:-3px}
     const matchList = document.createElement('div');
     matchList.className = 'match-list';
 
-    matchHistory.forEach((match, idx) => {
+    matches.forEach(match => {
       const card = document.createElement('div');
       card.className = 'match-item';
 
@@ -845,8 +1564,12 @@ button:focus-visible{outline:2px solid #fff;outline-offset:-3px}
       delBtn.className = 'match-del';
       delBtn.textContent = 'Hapus';
       delBtn.onclick = () => {
-        matchHistory.splice(idx, 1);
+        localHistory = localHistory.filter(m => m.id !== match.id);
         saveHistory();
+        if (jsonHistory.some(m => m.id === match.id) && !hiddenDefaultIds.includes(match.id)) {
+          hiddenDefaultIds.push(match.id);
+          saveHiddenIds();
+        }
         renderHistoryModal();
         showToast('1 riwayat game dihapus');
       };
@@ -1005,6 +1728,7 @@ button:focus-visible{outline:2px solid #fff;outline-offset:-3px}
       const h = undoStack.pop();
       if (h) {
         state = JSON.parse(h.state);
+        getActiveSession().state = state;
         r = Math.min(h.r, state.rounds.length - 1);
         c = Math.min(h.c, state.names.length - 1);
         fresh = true;
@@ -1110,6 +1834,9 @@ button:focus-visible{outline:2px solid #fff;outline-offset:-3px}
       highlight();
     } else if (a === 'leaderboard') {
       openHistoryModal();
+    } else if (a === 'newslot') {
+      const created = createNewSession();
+      showToast(`${created.title} siap (game sebelumnya tetap aman)`);
     } else if (a === 'sound') {
       autoSound = !autoSound;
       try { localStorage.setItem(SOUND_KEY, autoSound ? '1' : '0'); } catch (e) {}
@@ -1144,15 +1871,31 @@ button:focus-visible{outline:2px solid #fff;outline-offset:-3px}
     }
   };
 
+  $('copyJsonBtn').onclick = () => {
+    const data = JSON.stringify(getAllMatches(), null, 2);
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(data)
+        .then(() => showToast('Data JSON disalin (siap paste ke history.json)'))
+        .catch(() => {
+          window.prompt('Salin JSON ini ke history.json:', data);
+        });
+    } else {
+      window.prompt('Salin JSON ini ke history.json:', data);
+    }
+  };
+
   $('clearHistoryBtn').onclick = () => {
-    if (!matchHistory.length) return;
+    const all = getAllMatches();
+    if (!all.length) return;
     if (!confirmClear) {
       confirmClear = true;
       $('clearHistoryBtn').textContent = 'Klik lagi untuk konfirmasi';
       return;
     }
-    matchHistory = [];
+    localHistory = [];
     saveHistory();
+    hiddenDefaultIds = jsonHistory.map(m => m.id);
+    saveHiddenIds();
     renderHistoryModal();
     showToast('Semua riwayat berhasil dihapus');
   };
@@ -1196,6 +1939,7 @@ button:focus-visible{outline:2px solid #fff;outline-offset:-3px}
 
   updateAutoSoundLabel();
   render();
+  loadJsonData();
 })();
 </script>
 </body>
