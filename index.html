@@ -6,6 +6,10 @@
 <meta name="theme-color" content="#000000">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="apple-mobile-web-app-title" content="C.211 SK">
+<link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
+<link rel="manifest" href="manifest.webmanifest">
 <title>C.211 Official ScoreKeeper</title>
 <style>
 *{box-sizing:border-box}
@@ -44,10 +48,19 @@ header{
   overflow:hidden;
   text-overflow:ellipsis;
 }
-.header-spacer{
-  width:68px;
-  visibility:hidden;
+#soundButton{
+  background:#1d1d1d;
+  border:1px solid #353535;
+  border-radius:999px;
+  font-size:16px;
+  color:#fff;
+  padding:5px 11px;
+  min-width:44px;
+  text-align:center;
+  line-height:1;
+  justify-self:end;
 }
+#soundButton:active{background:#333}
 button{
   font:inherit;
   cursor:pointer;
@@ -72,7 +85,7 @@ main{
   margin:0 auto;
   display:flex;
   flex-direction:column;
-  padding:8px 10px calc(54px + env(safe-area-inset-bottom));
+  padding:8px 10px calc(82px + env(safe-area-inset-bottom));
 }
 .controls-bar{
   flex-shrink:0;
@@ -211,7 +224,7 @@ button:focus-visible{outline:2px solid #fff;outline-offset:-3px}
 .toast{
   position:fixed;
   left:50%;
-  bottom:calc(62px + env(safe-area-inset-bottom));
+  bottom:calc(88px + env(safe-area-inset-bottom));
   transform:translateX(-50%);
   background:#222;
   color:#fff;
@@ -413,8 +426,9 @@ button:focus-visible{outline:2px solid #fff;outline-offset:-3px}
 .btn-action:disabled{opacity:.4;cursor:default}
 @media(max-width:400px){
   header{padding:0 8px}
-  .header-spacer{width:0}
-  main{padding:6px 8px calc(54px + env(safe-area-inset-bottom))}
+  #menuButton{min-width:58px}
+  #soundButton{min-width:42px;padding:5px 10px}
+  main{padding:6px 8px calc(82px + env(safe-area-inset-bottom))}
   .round-tools{gap:6px;font-size:12px}
   .round-tools button{width:26px;height:26px;font-size:17px}
 }
@@ -431,11 +445,12 @@ button:focus-visible{outline:2px solid #fff;outline-offset:-3px}
 <header>
   <button id="menuButton" aria-expanded="false" aria-controls="menu">☰ Menu</button>
   <div class="header-title">C.211 Official ScoreKeeper</div>
-  <div class="header-spacer" aria-hidden="true"></div>
+  <button id="soundButton" aria-label="Putar suara skor tertinggi" title="Suara skor tertinggi">🔊</button>
   <div class="menu" id="menu" hidden>
     <button data-action="player">＋ Add Player</button>
     <button data-action="round">＋ Add Round</button>
     <button data-action="leaderboard">🏆 Kalah Terbanyak</button>
+    <button data-action="sound" id="autoSoundMenu">🔊 Auto Sound: ON</button>
     <button data-action="new">↻ Save &amp; New Game</button>
   </div>
 </header>
@@ -482,12 +497,15 @@ button:focus-visible{outline:2px solid #fff;outline-offset:-3px}
   const $ = id => document.getElementById(id);
   const STATE_KEY = 'offline-scorekeeper-v1';
   const HISTORY_KEY = 'c211-scorekeeper-history-v1';
+  const SOUND_KEY = 'c211-scorekeeper-sound-v1';
 
   let state = {
     names: ['14', 'rafi', 'loren', 'suns'],
     rounds: Array.from({ length: 7 }, () => [0, 0, 0, 0])
   };
   let matchHistory = [];
+  let autoSound = true;
+  let audioCtx = null;
   let r = 0, c = 0, active = false, fresh = true, undoStack = [];
   let toastTimer = null, confirmClear = false;
 
@@ -515,6 +533,11 @@ button:focus-visible{outline:2px solid #fff;outline-offset:-3px}
     }
   } catch (e) {}
 
+  try {
+    const sPref = localStorage.getItem(SOUND_KEY);
+    if (sPref === '0') autoSound = false;
+  } catch (e) {}
+
   function saveState() {
     try { localStorage.setItem(STATE_KEY, JSON.stringify(state)); } catch (e) {}
   }
@@ -529,6 +552,130 @@ button:focus-visible{outline:2px solid #fff;outline-offset:-3px}
     el.hidden = false;
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => { el.hidden = true; }, 2400);
+  }
+
+  function updateAutoSoundLabel() {
+    $('autoSoundMenu').textContent = (autoSound ? '🔊 Auto Sound: ON' : '🔇 Auto Sound: OFF');
+  }
+
+  function ensureAudioContext() {
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    if (!Ctx) return null;
+    if (!audioCtx) audioCtx = new Ctx();
+    if (audioCtx.state === 'suspended') {
+      audioCtx.resume().catch(() => {});
+    }
+    return audioCtx;
+  }
+
+  function playHihuuuEffect(ctx) {
+    if (!ctx) return;
+    try {
+      const now = ctx.currentTime;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(580, now);
+      osc.frequency.linearRampToValueAtTime(760, now + 0.1);
+      osc.frequency.exponentialRampToValueAtTime(320, now + 0.52);
+
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.exponentialRampToValueAtTime(0.18, now + 0.04);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.55);
+
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.56);
+    } catch (e) {}
+  }
+
+  function playNeutralTone(ctx) {
+    if (!ctx) return;
+    try {
+      const now = ctx.currentTime;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(440, now);
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.exponentialRampToValueAtTime(0.12, now + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.15);
+    } catch (e) {}
+  }
+
+  function speakText(text, ctx, withEffect) {
+    if ('speechSynthesis' in window && typeof SpeechSynthesisUtterance === 'function') {
+      try {
+        window.speechSynthesis.cancel();
+        const u = new SpeechSynthesisUtterance(text);
+        u.lang = 'id-ID';
+        u.rate = 0.98;
+        u.pitch = 1.05;
+        const voices = window.speechSynthesis.getVoices ? window.speechSynthesis.getVoices() : [];
+        const idVoice = voices.find(v => v.lang && v.lang.toLowerCase().startsWith('id'));
+        if (idVoice) u.voice = idVoice;
+
+        if (withEffect) {
+          let effectPlayed = false;
+          const triggerEffect = () => {
+            if (effectPlayed) return;
+            effectPlayed = true;
+            playHihuuuEffect(ctx);
+          };
+          u.onend = triggerEffect;
+          u.onerror = triggerEffect;
+        }
+        window.speechSynthesis.speak(u);
+        return;
+      } catch (e) {}
+    }
+    if (withEffect) playHihuuuEffect(ctx);
+    else playNeutralTone(ctx);
+  }
+
+  function announceHighestScorer(manualTrigger) {
+    const totals = getTotals();
+    const hi = Math.max(...totals);
+    const lo = Math.min(...totals);
+    const ctx = ensureAudioContext();
+
+    if (!hasAnyScore()) {
+      if (manualTrigger) {
+        showToast('Skor masih kosong');
+        speakText('Skor masih kosong', ctx, false);
+      }
+      return false;
+    }
+
+    const scoreSummary = state.names.map((name, j) => {
+      const clean = name.trim() || ('Player ' + (j + 1));
+      const total = totals[j];
+      const numText = total < 0 ? 'minus ' + Math.abs(total) : String(total);
+      return `${clean}, skor ${numText}`;
+    }).join('. ');
+
+    if (hi === lo) {
+      if (manualTrigger) {
+        showToast(`🔊 Semua seri (${hi})`);
+        speakText(`Hasil skor akhir. ${scoreSummary}. Semua seri.`, ctx, false);
+      }
+      return false;
+    }
+
+    const leaders = state.names
+      .map((name, j) => ({ name: name.trim() || ('Player ' + (j + 1)), total: totals[j] }))
+      .filter(p => p.total === hi)
+      .map(p => p.name);
+    const leaderText = leaders.join(' dan ');
+
+    showToast(`🔊 ${leaderText} (${hi}) — hiiuhh!`);
+    speakText(`Hasil skor akhir. ${scoreSummary}. Skor paling tinggi, ${leaderText}, hiiuhh!`, ctx, true);
+    return true;
   }
 
   function remember() {
@@ -923,6 +1070,10 @@ button:focus-visible{outline:2px solid #fff;outline-offset:-3px}
   }
 
   $('menuButton').onclick = () => toggleMenu($('menu').hidden);
+  $('soundButton').onclick = () => {
+    toggleMenu(false);
+    announceHighestScorer(true);
+  };
 
   $('menu').onclick = e => {
     const btn = e.target.closest('button[data-action]');
@@ -949,7 +1100,13 @@ button:focus-visible{outline:2px solid #fff;outline-offset:-3px}
       highlight();
     } else if (a === 'leaderboard') {
       openHistoryModal();
+    } else if (a === 'sound') {
+      autoSound = !autoSound;
+      try { localStorage.setItem(SOUND_KEY, autoSound ? '1' : '0'); } catch (e) {}
+      updateAutoSoundLabel();
+      showToast(autoSound ? 'Auto Sound diaktifkan' : 'Auto Sound dimatikan');
     } else if (a === 'new') {
+      if (autoSound) announceHighestScorer(false);
       const saved = recordCurrentGame();
       remember();
       state.rounds = state.rounds.map(row => row.map(() => 0));
@@ -958,7 +1115,9 @@ button:focus-visible{outline:2px solid #fff;outline-offset:-3px}
       saveState();
       render();
       highlight();
-      showToast(saved ? 'Hasil game disimpan ke Chrome & papan direset' : 'Papan game baru siap');
+      if (!autoSound || !saved) {
+        showToast(saved ? 'Hasil game disimpan ke Chrome & papan direset' : 'Papan game baru siap');
+      }
     }
   };
 
@@ -968,6 +1127,7 @@ button:focus-visible{outline:2px solid #fff;outline-offset:-3px}
   };
 
   $('saveCurrentBtn').onclick = () => {
+    if (autoSound) announceHighestScorer(false);
     if (recordCurrentGame()) {
       renderHistoryModal();
       showToast('Skor game saat ini disimpan ke Chrome');
@@ -1024,6 +1184,7 @@ button:focus-visible{outline:2px solid #fff;outline-offset:-3px}
     }
   });
 
+  updateAutoSoundLabel();
   render();
 })();
 </script>
