@@ -1,0 +1,985 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<title>C.211 Official ScoreKeeper</title>
+<style>
+*{box-sizing:border-box}
+body{
+  margin:0;
+  background:#000;
+  color:#fff;
+  font-family:Arial,sans-serif;
+  padding-top:env(safe-area-inset-top);
+  padding-bottom:env(safe-area-inset-bottom);
+}
+header{
+  height:56px;
+  background:#000;
+  color:#fff;
+  display:grid;
+  grid-template-columns:auto 1fr auto;
+  align-items:center;
+  gap:8px;
+  padding:0 12px;
+  position:relative;
+  border-bottom:1px solid #242424;
+}
+.header-title{
+  text-align:center;
+  font-size:clamp(15px,4.2vw,20px);
+  font-weight:bold;
+  white-space:nowrap;
+  overflow:hidden;
+  text-overflow:ellipsis;
+}
+.header-spacer{
+  width:72px;
+  visibility:hidden;
+}
+button{
+  font:inherit;
+  cursor:pointer;
+  color:inherit;
+  -webkit-tap-highlight-color:transparent;
+}
+#menuButton{
+  background:none;
+  border:0;
+  font-weight:normal;
+  font-size:16px;
+  color:#fff;
+  padding:8px 4px;
+  min-width:72px;
+  text-align:left;
+}
+main{
+  max-width:760px;
+  margin:auto;
+  padding:16px 16px 30px;
+}
+.scroll{
+  overflow-x:auto;
+  padding:2px 0;
+}
+.board{
+  display:grid;
+  gap:8px 10px;
+  align-items:center;
+  font-family:Arial,sans-serif;
+  font-style:normal;
+  font-size:clamp(19px,4.5vw,30px);
+  text-align:center;
+}
+.name,.cell,.total{
+  width:100%;
+  border:0;
+  background:transparent;
+  color:white;
+  text-align:center;
+  min-width:0;
+  border-radius:20px;
+  font:inherit;
+  padding:2px;
+}
+.name,.cell{height:clamp(34px,8vw,48px)}
+.name{
+  font-style:italic;
+  font-weight:600;
+  font-size:inherit;
+  outline:none;
+}
+.name:focus{background:#222}
+.cell:not(.selected){background:transparent}
+.cell.selected{background:#555}
+.cell:focus:not(.selected){outline:none}
+.total{
+  background:#333;
+  height:clamp(34px,8vw,46px);
+  font-weight:600;
+  border-radius:999px;
+  display:flex;
+  align-items:center;
+  justify-content:center;
+}
+.total.high{background:#a52222}
+.total.low{background:#207c40}
+.round-tools{
+  display:flex;
+  justify-content:center;
+  align-items:center;
+  gap:16px;
+  margin:16px 0 0;
+  color:#aaa;
+  font-size:14px;
+}
+.round-tools button{
+  border:0;
+  border-radius:50%;
+  width:30px;
+  height:30px;
+  background:#333;
+  color:white;
+  font-size:22px;
+  line-height:1;
+}
+.round-tools button:disabled{opacity:.3;cursor:default}
+.keys{
+  display:grid;
+  grid-template-columns:repeat(8,minmax(0,1fr));
+  gap:4px;
+  margin-top:16px;
+}
+.keys button{
+  border:0;
+  background:#555;
+  border-radius:5px;
+  height:clamp(40px,10vw,64px);
+  font-size:clamp(17px,4vw,25px);
+  padding:0;
+}
+.keys button:active{background:#777;color:#fff}
+.menu{
+  position:absolute;
+  z-index:10;
+  left:8px;
+  top:50px;
+  width:min(280px,90vw);
+  background:#222;
+  border:1px solid #555;
+  border-radius:10px;
+  padding:6px;
+  box-shadow:0 8px 30px #0009;
+}
+.menu button{
+  display:block;
+  width:100%;
+  text-align:left;
+  background:none;
+  border:0;
+  padding:14px;
+  color:white;
+  font-size:16px;
+  border-radius:6px;
+}
+.menu button:hover{background:#444}
+.menu[hidden]{display:none}
+button:focus-visible{outline:2px solid #fff;outline-offset:-3px}
+.hint{
+  position:absolute;
+  width:1px;
+  height:1px;
+  overflow:hidden;
+  clip-path:inset(50%);
+}
+.toast{
+  position:fixed;
+  left:50%;
+  bottom:20px;
+  transform:translateX(-50%);
+  background:#222;
+  color:#fff;
+  border:1px solid #444;
+  padding:10px 16px;
+  border-radius:999px;
+  font-size:14px;
+  z-index:30;
+  box-shadow:0 6px 24px #000b;
+}
+.toast[hidden]{display:none}
+.modal-backdrop{
+  position:fixed;
+  inset:0;
+  z-index:20;
+  background:rgba(0,0,0,.78);
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  padding:16px;
+}
+.modal-backdrop[hidden]{display:none}
+.modal{
+  width:min(540px,100%);
+  max-height:86vh;
+  background:#161616;
+  border:1px solid #383838;
+  border-radius:14px;
+  display:flex;
+  flex-direction:column;
+  overflow:hidden;
+  box-shadow:0 16px 40px #000c;
+}
+.modal-header{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  padding:14px 16px;
+  border-bottom:1px solid #2b2b2b;
+}
+.modal-header h2{
+  margin:0;
+  font-size:18px;
+}
+.modal-close{
+  background:#2c2c2c;
+  border:0;
+  border-radius:8px;
+  width:34px;
+  height:34px;
+  font-size:18px;
+  color:#fff;
+}
+.modal-close:hover{background:#444}
+.modal-body{
+  padding:14px 16px;
+  overflow-y:auto;
+  display:flex;
+  flex-direction:column;
+  gap:16px;
+}
+.modal-note{
+  font-size:13px;
+  color:#aaa;
+  margin:0;
+  line-height:1.4;
+}
+.section-title{
+  font-size:13px;
+  text-transform:uppercase;
+  letter-spacing:.05em;
+  color:#999;
+  margin:0 0 8px;
+}
+.rank-list,.match-list{
+  display:flex;
+  flex-direction:column;
+  gap:8px;
+}
+.rank-item,.match-item{
+  background:#222;
+  border:1px solid #303030;
+  border-radius:10px;
+  padding:10px 12px;
+}
+.rank-item{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:10px;
+}
+.rank-left{
+  display:flex;
+  align-items:center;
+  gap:10px;
+  min-width:0;
+}
+.rank-pos{
+  width:28px;
+  height:28px;
+  border-radius:50%;
+  background:#333;
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  font-size:13px;
+  font-weight:bold;
+  flex-shrink:0;
+}
+.rank-pos.top{background:#a52222}
+.rank-name{
+  font-weight:bold;
+  font-size:16px;
+  overflow:hidden;
+  text-overflow:ellipsis;
+  white-space:nowrap;
+}
+.rank-meta{
+  font-size:12px;
+  color:#aaa;
+  margin-top:2px;
+}
+.loss-badge{
+  background:#a52222;
+  color:#fff;
+  font-weight:bold;
+  font-size:13px;
+  padding:5px 10px;
+  border-radius:999px;
+  white-space:nowrap;
+}
+.loss-badge.zero{background:#2d2d2d;color:#bbb}
+.match-top{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:8px;
+  margin-bottom:8px;
+  font-size:12px;
+  color:#aaa;
+}
+.match-del{
+  background:#333;
+  border:0;
+  border-radius:6px;
+  padding:4px 8px;
+  font-size:12px;
+  color:#ddd;
+}
+.match-del:hover{background:#a52222;color:#fff}
+.match-scores{
+  display:flex;
+  flex-wrap:wrap;
+  gap:6px;
+}
+.score-chip{
+  font-size:13px;
+  padding:4px 9px;
+  border-radius:999px;
+  background:#303030;
+}
+.score-chip.lost{background:#a52222;font-weight:bold}
+.score-chip.won{background:#207c40}
+.empty-state{
+  text-align:center;
+  color:#888;
+  padding:18px 10px;
+  background:#1d1d1d;
+  border-radius:10px;
+  font-size:14px;
+}
+.modal-footer{
+  display:flex;
+  flex-wrap:wrap;
+  gap:8px;
+  justify-content:space-between;
+  padding:12px 16px;
+  border-top:1px solid #2b2b2b;
+  background:#141414;
+}
+.btn-action{
+  border:0;
+  border-radius:8px;
+  padding:10px 14px;
+  font-size:14px;
+  font-weight:600;
+  background:#2d2d2d;
+  color:#fff;
+}
+.btn-action:hover{background:#3e3e3e}
+.btn-action.primary{background:#207c40}
+.btn-action.primary:hover{background:#27944d}
+.btn-action.danger{background:#7d1d1d}
+.btn-action.danger:hover{background:#a52222}
+.btn-action:disabled{opacity:.4;cursor:default}
+@media(max-width:400px){
+  main{padding-left:10px;padding-right:10px}
+  .board{gap:8px 4px}
+  .header-spacer{width:0}
+}
+@media(min-width:1000px){
+  main{padding-top:24px}
+}
+</style>
+</head>
+<body>
+<header>
+  <button id="menuButton" aria-expanded="false" aria-controls="menu">☰ Menu</button>
+  <div class="header-title">C.211 Official ScoreKeeper</div>
+  <div class="header-spacer" aria-hidden="true"></div>
+  <div class="menu" id="menu" hidden>
+    <button data-action="player">＋ Add Player</button>
+    <button data-action="round">＋ Add Round</button>
+    <button data-action="leaderboard">🏆 Kalah Terbanyak</button>
+    <button data-action="new">↻ Save &amp; New Game</button>
+  </div>
+</header>
+
+<main>
+  <div class="round-tools" style="margin:0 0 12px">
+    <button id="minusPlayer" aria-label="Remove last player">−</button>
+    <span id="playerCount"></span>
+    <button id="plusPlayer" aria-label="Add player">+</button>
+  </div>
+  <div class="scroll" id="scroll">
+    <div class="board" id="board"></div>
+  </div>
+  <div class="round-tools">
+    <button id="minusRound" aria-label="Remove last round">−</button>
+    <span id="roundCount"></span>
+    <button id="plusRound" aria-label="Add round">+</button>
+  </div>
+  <div class="keys" id="keys" aria-label="Score keypad"></div>
+  <p class="hint" id="status" aria-live="polite"></p>
+</main>
+
+<div class="modal-backdrop" id="historyModal" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+    <div class="modal-header">
+      <h2 id="modalTitle">🏆 Kalah Terbanyak</h2>
+      <button class="modal-close" id="closeModal" aria-label="Tutup">✕</button>
+    </div>
+    <div class="modal-body" id="modalBody"></div>
+    <div class="modal-footer">
+      <button class="btn-action primary" id="saveCurrentBtn">Simpan Game Saat Ini</button>
+      <button class="btn-action danger" id="clearHistoryBtn">Hapus Riwayat</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast" hidden></div>
+
+<script>
+(() => {
+  'use strict';
+  const $ = id => document.getElementById(id);
+  const STATE_KEY = 'offline-scorekeeper-v1';
+  const HISTORY_KEY = 'c211-scorekeeper-history-v1';
+
+  let state = {
+    names: ['14', 'rafi', 'loren', 'suns'],
+    rounds: Array.from({ length: 7 }, () => [0, 0, 0, 0])
+  };
+  let matchHistory = [];
+  let r = 0, c = 0, active = false, fresh = true, undoStack = [];
+  let toastTimer = null, confirmClear = false;
+
+  try {
+    const s = JSON.parse(localStorage.getItem(STATE_KEY));
+    if (
+      s &&
+      Array.isArray(s.names) && s.names.length &&
+      Array.isArray(s.rounds) && s.rounds.length &&
+      s.rounds.every(a => Array.isArray(a) && a.length === s.names.length && a.every(Number.isSafeInteger))
+    ) {
+      state = s;
+    }
+  } catch (e) {}
+
+  try {
+    const h = JSON.parse(localStorage.getItem(HISTORY_KEY));
+    if (Array.isArray(h)) {
+      matchHistory = h.filter(item =>
+        item &&
+        typeof item.date === 'string' &&
+        Array.isArray(item.players) &&
+        item.players.length > 0
+      );
+    }
+  } catch (e) {}
+
+  function saveState() {
+    try { localStorage.setItem(STATE_KEY, JSON.stringify(state)); } catch (e) {}
+  }
+
+  function saveHistory() {
+    try { localStorage.setItem(HISTORY_KEY, JSON.stringify(matchHistory)); } catch (e) {}
+  }
+
+  function showToast(msg) {
+    const el = $('toast');
+    el.textContent = msg;
+    el.hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { el.hidden = true; }, 2400);
+  }
+
+  function remember() {
+    undoStack.push({ state: JSON.stringify(state), r, c });
+    if (undoStack.length > 100) undoStack.shift();
+  }
+
+  function getTotals() {
+    return state.names.map((_, j) => state.rounds.reduce((a, row) => a + row[j], 0));
+  }
+
+  function hasAnyScore() {
+    return state.rounds.some(row => row.some(v => v !== 0));
+  }
+
+  function recordCurrentGame() {
+    if (!hasAnyScore()) return false;
+    const totals = getTotals();
+    const hi = Math.max(...totals);
+    const lo = Math.min(...totals);
+    const players = state.names.map((name, j) => ({
+      name: name.trim() || ('Player ' + (j + 1)),
+      total: totals[j],
+      lost: hi !== lo && totals[j] === hi,
+      won: hi !== lo && totals[j] === lo
+    }));
+    matchHistory.unshift({
+      id: Date.now() + Math.random(),
+      date: new Date().toISOString(),
+      roundsCount: state.rounds.length,
+      players
+    });
+    saveHistory();
+    return true;
+  }
+
+  function formatDate(iso) {
+    try {
+      return new Intl.DateTimeFormat('id-ID', {
+        day: '2-digit',
+        month: 'short',
+        year: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit'
+      }).format(new Date(iso));
+    } catch (e) {
+      return iso;
+    }
+  }
+
+  function computeLossLeaderboard() {
+    const map = new Map();
+    for (const match of matchHistory) {
+      for (const p of match.players) {
+        const cleanName = String(p.name || 'Player').trim() || 'Player';
+        const key = cleanName.toLowerCase();
+        if (!map.has(key)) {
+          map.set(key, { name: cleanName, losses: 0, games: 0, totalScore: 0 });
+        }
+        const entry = map.get(key);
+        entry.name = cleanName;
+        entry.games += 1;
+        entry.totalScore += Number(p.total) || 0;
+        if (p.lost) entry.losses += 1;
+      }
+    }
+    return Array.from(map.values()).sort((a, b) =>
+      b.losses - a.losses ||
+      b.totalScore - a.totalScore ||
+      b.games - a.games ||
+      a.name.localeCompare(b.name, 'id')
+    );
+  }
+
+  function renderHistoryModal() {
+    const body = $('modalBody');
+    body.replaceChildren();
+    confirmClear = false;
+    $('clearHistoryBtn').textContent = 'Hapus Riwayat';
+    $('clearHistoryBtn').disabled = matchHistory.length === 0;
+    $('saveCurrentBtn').disabled = !hasAnyScore();
+
+    const note = document.createElement('p');
+    note.className = 'modal-note';
+    note.textContent = `Total ${matchHistory.length} game tersimpan di Chrome (localStorage). Pemain dengan skor akhir tertinggi (merah) dihitung kalah.`;
+    body.append(note);
+
+    const rankTitle = document.createElement('h3');
+    rankTitle.className = 'section-title';
+    rankTitle.textContent = 'Peringkat Kalah Terbanyak';
+    body.append(rankTitle);
+
+    const leaderboard = computeLossLeaderboard();
+    if (!leaderboard.length) {
+      const empty = document.createElement('div');
+      empty.className = 'empty-state';
+      empty.textContent = 'Belum ada riwayat game. Klik "Save & New Game" setelah selesai bermain untuk menyimpan hasil ke Chrome.';
+      body.append(empty);
+      return;
+    }
+
+    const rankList = document.createElement('div');
+    rankList.className = 'rank-list';
+    const topLosses = leaderboard[0].losses;
+
+    leaderboard.forEach((item, idx) => {
+      const row = document.createElement('div');
+      row.className = 'rank-item';
+
+      const left = document.createElement('div');
+      left.className = 'rank-left';
+
+      const pos = document.createElement('div');
+      pos.className = 'rank-pos' + (item.losses > 0 && item.losses === topLosses ? ' top' : '');
+      pos.textContent = '#' + (idx + 1);
+
+      const info = document.createElement('div');
+      info.style.minWidth = '0';
+
+      const nameEl = document.createElement('div');
+      nameEl.className = 'rank-name';
+      nameEl.textContent = item.name;
+
+      const meta = document.createElement('div');
+      meta.className = 'rank-meta';
+      meta.textContent = `${item.games} game • Total skor ${item.totalScore}`;
+
+      info.append(nameEl, meta);
+      left.append(pos, info);
+
+      const badge = document.createElement('div');
+      badge.className = 'loss-badge' + (item.losses === 0 ? ' zero' : '');
+      badge.textContent = `${item.losses}x Kalah`;
+
+      row.append(left, badge);
+      rankList.append(row);
+    });
+    body.append(rankList);
+
+    const histTitle = document.createElement('h3');
+    histTitle.className = 'section-title';
+    histTitle.textContent = 'Riwayat Game Tersimpan';
+    body.append(histTitle);
+
+    const matchList = document.createElement('div');
+    matchList.className = 'match-list';
+
+    matchHistory.forEach((match, idx) => {
+      const card = document.createElement('div');
+      card.className = 'match-item';
+
+      const top = document.createElement('div');
+      top.className = 'match-top';
+
+      const meta = document.createElement('span');
+      meta.textContent = `${formatDate(match.date)} • ${match.roundsCount || '?'} ronde`;
+
+      const delBtn = document.createElement('button');
+      delBtn.className = 'match-del';
+      delBtn.textContent = 'Hapus';
+      delBtn.onclick = () => {
+        matchHistory.splice(idx, 1);
+        saveHistory();
+        renderHistoryModal();
+        showToast('1 riwayat game dihapus');
+      };
+
+      top.append(meta, delBtn);
+
+      const scores = document.createElement('div');
+      scores.className = 'match-scores';
+      match.players.forEach(p => {
+        const chip = document.createElement('span');
+        chip.className = 'score-chip' + (p.lost ? ' lost' : p.won ? ' won' : '');
+        chip.textContent = `${p.name}: ${p.total}` + (p.lost ? ' (Kalah)' : '');
+        scores.append(chip);
+      });
+
+      card.append(top, scores);
+      matchList.append(card);
+    });
+    body.append(matchList);
+  }
+
+  function openHistoryModal() {
+    renderHistoryModal();
+    $('historyModal').hidden = false;
+  }
+
+  function closeHistoryModal() {
+    $('historyModal').hidden = true;
+    confirmClear = false;
+  }
+
+  function render() {
+    const b = $('board');
+    b.replaceChildren();
+    b.style.gridTemplateColumns = `repeat(${state.names.length},minmax(76px,1fr))`;
+
+    state.names.forEach((n, i) => {
+      const el = document.createElement('input');
+      el.className = 'name';
+      el.value = n;
+      el.maxLength = 30;
+      el.setAttribute('aria-label', 'Player ' + (i + 1) + ' name');
+      el.addEventListener('change', () => {
+        remember();
+        state.names[i] = el.value.trim() || 'Player ' + (i + 1);
+        el.value = state.names[i];
+        saveState();
+      });
+      el.addEventListener('keydown', e => {
+        if (e.key === 'Enter') el.blur();
+      });
+      b.append(el);
+    });
+
+    state.rounds.forEach((row, i) => row.forEach((v, j) => {
+      const el = document.createElement('button');
+      el.className = 'cell' + (active && r === i && c === j ? ' selected' : '');
+      el.textContent = v;
+      el.dataset.row = i;
+      el.dataset.col = j;
+      el.setAttribute('aria-label', `${state.names[j]}, ronde ${i + 1}, skor ${v}`);
+      el.addEventListener('click', () => {
+        r = i; c = j; active = true; fresh = true;
+        highlight();
+      });
+      b.append(el);
+    }));
+
+    state.names.forEach((n, j) => {
+      const el = document.createElement('div');
+      el.className = 'total';
+      el.dataset.total = j;
+      el.textContent = state.rounds.reduce((a, row) => a + row[j], 0);
+      el.setAttribute('aria-label', 'Total ' + n);
+      b.append(el);
+    });
+
+    updateTotals();
+    $('playerCount').textContent = state.names.length + ' Players';
+    $('minusPlayer').disabled = state.names.length <= 1;
+    $('roundCount').textContent = state.rounds.length + ' Rounds';
+    $('minusRound').disabled = state.rounds.length <= 1;
+  }
+
+  function updateTotals() {
+    const totals = getTotals();
+    const hi = Math.max(...totals), lo = Math.min(...totals);
+    document.querySelectorAll('.total').forEach((el, j) => {
+      el.textContent = totals[j];
+      el.classList.toggle('high', hi !== lo && totals[j] === hi);
+      el.classList.toggle('low', hi !== lo && totals[j] === lo);
+    });
+  }
+
+  function highlight() {
+    document.querySelectorAll('.cell').forEach(el =>
+      el.classList.toggle('selected', active && +el.dataset.row === r && +el.dataset.col === c)
+    );
+    document.querySelector('.cell.selected')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    $('status').textContent = `${state.names[c]}, ronde ${r + 1}`;
+  }
+
+  function set(v) {
+    if (!Number.isSafeInteger(v) || Math.abs(v) > 999999999) return;
+    remember();
+    state.rounds[r][c] = v;
+    const el = document.querySelector('.cell.selected');
+    el.textContent = v;
+    el.setAttribute('aria-label', `${state.names[c]}, ronde ${r + 1}, skor ${v}`);
+    updateTotals();
+    saveState();
+  }
+
+  function move(dir) {
+    if (dir === 'right') {
+      c++;
+      if (c >= state.names.length) { c = 0; r++; }
+    } else if (dir === 'down') {
+      r++;
+    } else if (dir === 'left') {
+      c--;
+      if (c < 0) { c = state.names.length - 1; r = Math.max(0, r - 1); }
+    } else if (dir === 'up') {
+      r = Math.max(0, r - 1);
+    }
+    if (r >= state.rounds.length) {
+      remember();
+      state.rounds.push(state.names.map(() => 0));
+      saveState();
+      render();
+    }
+    fresh = true;
+    highlight();
+  }
+
+  function act(k) {
+    if (!active && k !== 'undo') return;
+    const v = state.rounds[r][c];
+    if (/^\d$/.test(k)) {
+      set(fresh ? Number(k) : Number(String(v) + k));
+      fresh = false;
+    } else if (k === 'back') {
+      set(Math.trunc(v / 10));
+      fresh = false;
+    } else if (k === 'sign') {
+      set(-v);
+      fresh = false;
+    } else if (k === 'clear') {
+      set(0);
+      fresh = true;
+    } else if (k === 'undo') {
+      const h = undoStack.pop();
+      if (h) {
+        state = JSON.parse(h.state);
+        r = Math.min(h.r, state.rounds.length - 1);
+        c = Math.min(h.c, state.names.length - 1);
+        fresh = true;
+        saveState();
+        render();
+      }
+    } else {
+      move(k);
+    }
+  }
+
+  const buttons = [
+    ['1', '1'], ['2', '2'], ['3', '3'], ['4', '4'], ['5', '5'],
+    ['⌫', 'back', 'Delete digit'], ['↶', 'undo', 'Undo'], ['→', 'right', 'Next player'],
+    ['6', '6'], ['7', '7'], ['8', '8'], ['9', '9'], ['0', '0'],
+    ['±', 'sign', 'Toggle positive/negative'], ['−', 'clear', 'Clear score'], ['↓', 'down', 'Next round']
+  ];
+  buttons.forEach(([label, k, a]) => {
+    const el = document.createElement('button');
+    el.textContent = label;
+    el.setAttribute('aria-label', a || label);
+    el.onclick = () => act(k);
+    $('keys').append(el);
+  });
+
+  $('plusPlayer').onclick = () => {
+    remember();
+    state.names.push('Player ' + (state.names.length + 1));
+    state.rounds.forEach(row => row.push(0));
+    c = state.names.length - 1;
+    fresh = true;
+    saveState();
+    render();
+    highlight();
+  };
+
+  $('minusPlayer').onclick = () => {
+    if (state.names.length <= 1) return;
+    remember();
+    state.names.pop();
+    state.rounds.forEach(row => row.pop());
+    c = Math.min(c, state.names.length - 1);
+    fresh = true;
+    saveState();
+    render();
+    highlight();
+  };
+
+  $('plusRound').onclick = () => {
+    remember();
+    state.rounds.push(state.names.map(() => 0));
+    r = state.rounds.length - 1;
+    fresh = true;
+    saveState();
+    render();
+    highlight();
+  };
+
+  $('minusRound').onclick = () => {
+    if (state.rounds.length <= 1) return;
+    remember();
+    state.rounds.pop();
+    r = Math.min(r, state.rounds.length - 1);
+    fresh = true;
+    saveState();
+    render();
+    highlight();
+  };
+
+  function toggleMenu(open) {
+    $('menu').hidden = !open;
+    $('menuButton').setAttribute('aria-expanded', open);
+  }
+
+  $('menuButton').onclick = () => toggleMenu($('menu').hidden);
+
+  $('menu').onclick = e => {
+    const btn = e.target.closest('button[data-action]');
+    if (!btn) return;
+    const a = btn.dataset.action;
+    toggleMenu(false);
+
+    if (a === 'player') {
+      remember();
+      state.names.push('Player ' + (state.names.length + 1));
+      state.rounds.forEach(row => row.push(0));
+      c = state.names.length - 1;
+      fresh = true;
+      saveState();
+      render();
+      highlight();
+    } else if (a === 'round') {
+      remember();
+      state.rounds.push(state.names.map(() => 0));
+      r = state.rounds.length - 1;
+      fresh = true;
+      saveState();
+      render();
+      highlight();
+    } else if (a === 'leaderboard') {
+      openHistoryModal();
+    } else if (a === 'new') {
+      const saved = recordCurrentGame();
+      remember();
+      state.rounds = state.rounds.map(row => row.map(() => 0));
+      r = 0; c = 0;
+      fresh = true;
+      saveState();
+      render();
+      highlight();
+      showToast(saved ? 'Hasil game disimpan ke Chrome & papan direset' : 'Papan game baru siap');
+    }
+  };
+
+  $('closeModal').onclick = closeHistoryModal;
+  $('historyModal').onclick = e => {
+    if (e.target === $('historyModal')) closeHistoryModal();
+  };
+
+  $('saveCurrentBtn').onclick = () => {
+    if (recordCurrentGame()) {
+      renderHistoryModal();
+      showToast('Skor game saat ini disimpan ke Chrome');
+    }
+  };
+
+  $('clearHistoryBtn').onclick = () => {
+    if (!matchHistory.length) return;
+    if (!confirmClear) {
+      confirmClear = true;
+      $('clearHistoryBtn').textContent = 'Klik lagi untuk konfirmasi';
+      return;
+    }
+    matchHistory = [];
+    saveHistory();
+    renderHistoryModal();
+    showToast('Semua riwayat berhasil dihapus');
+  };
+
+  document.addEventListener('click', e => {
+    if (!e.target.closest('header')) toggleMenu(false);
+    if (!e.target.closest('.cell,#keys') && $('historyModal').hidden) {
+      active = false;
+      fresh = true;
+      highlight();
+      if (document.activeElement?.classList.contains('cell')) document.activeElement.blur();
+    }
+  });
+
+  document.addEventListener('keydown', e => {
+    if (!$('historyModal').hidden) {
+      if (e.key === 'Escape') closeHistoryModal();
+      return;
+    }
+    if (e.target.tagName === 'INPUT' || e.ctrlKey || e.metaKey || e.altKey) return;
+    const map = {
+      Backspace: 'back',
+      Delete: 'clear',
+      '-': 'sign',
+      ArrowRight: 'right',
+      ArrowDown: 'down',
+      ArrowLeft: 'left',
+      ArrowUp: 'up',
+      Enter: 'right'
+    };
+    if (/^\d$/.test(e.key) || map[e.key]) {
+      e.preventDefault();
+      act(map[e.key] || e.key);
+    } else if (e.key === 'Escape') {
+      toggleMenu(false);
+      active = false;
+      fresh = true;
+      highlight();
+    }
+  });
+
+  render();
+})();
+</script>
+</body>
+</html>
