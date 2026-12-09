@@ -171,8 +171,20 @@
     idbSet(ALIASES_KEY, nameAliases);
   }
 
+  function applyRemoteClearTs(remoteClearTs) {
+    const rClear = Number(remoteClearTs) || 0;
+    if (rClear > clearTs) {
+      clearTs = rClear;
+      localHistory = localHistory.filter(m => new Date(m.date).getTime() > clearTs);
+      saveSyncMeta();
+      saveHistory(true);
+      if (!$('historyModal').hidden) renderHistoryModal();
+    }
+  }
+
   function applySessionsPayload(p) {
-    const metaHolder = p.sessions.find(item => Array.isArray(item?.roster) || (item?.aliases && typeof item.aliases === 'object'));
+    const metaHolder = p.sessions.find(item => Array.isArray(item?.roster) || (item?.aliases && typeof item.aliases === 'object') || Number(item?.clearTs) > 0);
+    if (metaHolder?.clearTs) applyRemoteClearTs(metaHolder.clearTs);
     if (metaHolder?.aliases && typeof metaHolder.aliases === 'object') {
       nameAliases = sanitizeAliases(metaHolder.aliases);
     }
@@ -407,7 +419,7 @@
   function serializeSessionsWithMeta() {
     return sessions.map((s, idx) =>
       idx === 0
-        ? { ...s, roster: playerRoster, aliases: nameAliases }
+        ? { ...s, roster: playerRoster, aliases: nameAliases, clearTs }
         : { id: s.id, title: s.title, updatedAt: s.updatedAt, state: s.state }
     );
   }
@@ -510,6 +522,9 @@
       }
 
       if (res.room) {
+        const roomSessions = Array.isArray(res.room.sessions) ? res.room.sessions : [];
+        const clearHolder = roomSessions.find(item => Number(item?.clearTs) > 0);
+        if (clearHolder) applyRemoteClearTs(clearHolder.clearTs);
         const applied = applySupabaseRoom(res.room);
         if (!applied && isInitial && (Number(res.room.sessions_updated_at) || 0) < sessionsUpdatedAt) {
           pushRoomNow();
@@ -519,10 +534,11 @@
       }
 
       const deletedSet = new Set(deletedIds);
-      const remoteMatches = sanitizeMatches(res.matches).filter(m => !deletedSet.has(m.id));
+      const isVisibleMatch = m => !deletedSet.has(m.id) && new Date(m.date).getTime() > clearTs;
+      const remoteMatches = sanitizeMatches(res.matches).filter(isVisibleMatch);
       const remoteIds = new Set(remoteMatches.map(m => m.id));
 
-      const localMap = new Map(localHistory.filter(m => !deletedSet.has(m.id)).map(m => [m.id, m]));
+      const localMap = new Map(localHistory.filter(isVisibleMatch).map(m => [m.id, m]));
       const missingInRemote = [];
       for (const [id, lm] of localMap.entries()) {
         if (!remoteIds.has(id)) missingInRemote.push(lm);
@@ -1702,9 +1718,13 @@
     }
     localHistory = [];
     clearTs = Date.now();
+    sessionsUpdatedAt = Math.max(sessionsUpdatedAt + 1, clearTs);
     saveSyncMeta();
     saveHistory(true);
-    if (cloudMode === 'supabase' && SB) SB.clearAllMatches();
+    if (cloudMode === 'supabase' && SB) {
+      SB.clearAllMatches();
+      pushRoomNow();
+    }
     renderHistoryModal();
     showToast('Semua riwayat berhasil dihapus');
   };

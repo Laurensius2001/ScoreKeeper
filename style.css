@@ -397,17 +397,24 @@ button:focus-visible{outline:2px solid #fff;outline-offset:-3px}
   display:flex;
   align-items:center;
   justify-content:space-between;
+  gap:8px;
   padding:14px 16px;
   border-bottom:1px solid #2b2b2b;
 }
 .modal-header h2{
   margin:0;
-  font-size:17px;
+  flex:1;
+  min-width:0;
+  font-size:clamp(13px,3.8vw,17px);
   display:flex;
   align-items:center;
   gap:8px;
+  white-space:nowrap;
+  overflow:hidden;
+  text-overflow:ellipsis;
 }
 .modal-close{
+  flex-shrink:0;
   background:#2c2c2c;
   border:0;
   border-radius:8px;
