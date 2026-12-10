@@ -17,8 +17,7 @@
   const SYNC_META_KEY = 'c211-scorekeeper-syncmeta-v1';
   const SOUND_KEY = 'c211-scorekeeper-sound-v1';
   const VOICE_KEY = 'c211-scorekeeper-voice-v1';
-  const THEME_KEY = 'c211-scorekeeper-theme-v1';
-  const LAYOUT_KEY = 'c211-scorekeeper-layout-v1';
+  const TABLE_PREFS_KEY = 'c211-scorekeeper-table-prefs-v1';
   const IDB_NAME = 'c211-scorekeeper-db';
   const IDB_STORE = 'kv';
 
@@ -102,8 +101,10 @@
   let isApplyingRemote = false;
   let autoSound = true;
   let voiceEnabled = true;
+  let tablePrefs = {};
   let currentTheme = 'default';
   let currentLayout = 'default';
+  let emojiEnabled = true;
   let r = 0, c = 0, active = false, fresh = true, undoStack = [];
   let toastTimer = null, confirmClear = false, openPickerCol = null, historyPeriod = 'all';
   let hasLocalBoard = false;
@@ -601,6 +602,44 @@
     return { changed, needsPushBack };
   }
 
+  function sanitizeTablePrefs(obj) {
+    if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return {};
+    const out = {};
+    for (const [sid, raw] of Object.entries(obj)) {
+      if (!sid || !raw || typeof raw !== 'object') continue;
+      const theme = THEMES.some(t => t.id === raw.theme) ? raw.theme : 'default';
+      const layout = LAYOUTS.some(l => l.id === raw.layout) ? raw.layout : 'default';
+      const emoji = raw.emoji !== false;
+      out[String(sid)] = { theme, layout, emoji };
+    }
+    return out;
+  }
+
+  function getTablePrefs(sessionId) {
+    const p = tablePrefs[sessionId];
+    return p ? { ...p } : { theme: 'default', layout: 'default', emoji: true };
+  }
+
+  function saveTablePrefs() {
+    try { localStorage.setItem(TABLE_PREFS_KEY, JSON.stringify(tablePrefs)); } catch (e) {}
+    idbSet(TABLE_PREFS_KEY, tablePrefs);
+  }
+
+  function setActiveTablePref(patch) {
+    const cur = getTablePrefs(activeSessionId);
+    tablePrefs[activeSessionId] = { ...cur, ...patch };
+    saveTablePrefs();
+  }
+
+  function applyActiveTablePrefs() {
+    if (typeof applyTheme !== 'function') return;
+    const prefs = getTablePrefs(activeSessionId);
+    applyTheme(prefs.theme, false);
+    applyLayout(prefs.layout, false);
+    emojiEnabled = prefs.emoji !== false;
+    applyEmojiUi(false);
+  }
+
   function getActiveSession() {
     let found = sessions.find(s => s.id === activeSessionId);
     if (!found) {
@@ -620,6 +659,7 @@
     undoStack = [];
     r = 0; c = 0; active = false; fresh = true;
     saveActiveSessionLocal();
+    applyActiveTablePrefs();
     render();
   }
 
@@ -668,6 +708,7 @@
     undoStack = [];
     r = 0; c = 0; active = false; fresh = true;
     saveState();
+    applyActiveTablePrefs();
     render();
     return newSess;
   }
@@ -819,13 +860,8 @@
   } catch (e) {}
 
   try {
-    const tPref = localStorage.getItem(THEME_KEY);
-    if (THEMES.some(t => t.id === tPref)) currentTheme = tPref;
-  } catch (e) {}
-
-  try {
-    const lPref = localStorage.getItem(LAYOUT_KEY);
-    if (LAYOUTS.some(l => l.id === lPref)) currentLayout = lPref;
+    const tp = JSON.parse(localStorage.getItem(TABLE_PREFS_KEY));
+    if (tp && typeof tp === 'object') tablePrefs = sanitizeTablePrefs(tp);
   } catch (e) {}
 
   try {
@@ -980,6 +1016,7 @@
       scheduleCloudPush();
     }
     render();
+    applyActiveTablePrefs();
     if (!$('historyModal').hidden) renderHistoryModal();
     if (!$('rosterModal').hidden) renderRosterModal();
     if (!$('sessionsModal').hidden) renderSessionsModal();
@@ -1157,9 +1194,14 @@
       idbGet(DELETED_KEY),
       idbGet(DELETED_PLAYERS_KEY),
       idbGet(DELETED_SESSIONS_KEY),
-      idbGet(SYNC_META_KEY)
-    ]).then(([idbRoster, idbAliases, idbSessions, idbActiveSession, idbState, idbHistory, idbDeleted, idbDeletedPlayers, idbDeletedSessions, idbMeta]) => {
+      idbGet(SYNC_META_KEY),
+      idbGet(TABLE_PREFS_KEY)
+    ]).then(([idbRoster, idbAliases, idbSessions, idbActiveSession, idbState, idbHistory, idbDeleted, idbDeletedPlayers, idbDeletedSessions, idbMeta, idbTablePrefs]) => {
       let changed = false;
+      if (idbTablePrefs && typeof idbTablePrefs === 'object' && Object.keys(tablePrefs).length === 0) {
+        tablePrefs = sanitizeTablePrefs(idbTablePrefs);
+        changed = true;
+      }
       if (!hasLocalActiveSession && typeof idbActiveSession === 'string' && idbActiveSession) {
         activeSessionId = idbActiveSession;
         hasLocalActiveSession = true;
@@ -1217,6 +1259,7 @@
         ensureRosterCoversBoard();
         purgeDeletedPlayersFromHistory();
         backfillMatchPlayerIds();
+        applyActiveTablePrefs();
         render();
         if (!$('historyModal').hidden) renderHistoryModal();
         if (!$('rosterModal').hidden) renderRosterModal();
@@ -1542,6 +1585,10 @@
             saveDeletedSessionIds();
           }
           sessions = sessions.filter(s => s.id !== sess.id);
+          if (tablePrefs[sess.id]) {
+            delete tablePrefs[sess.id];
+            saveTablePrefs();
+          }
           if (activeSessionId === sess.id) {
             activeSessionId = sessions[0].id;
             state = sessions[0].state;
@@ -1549,6 +1596,7 @@
             r = 0; c = 0; active = false; fresh = true;
           }
           saveState();
+          applyActiveTablePrefs();
           render();
           renderSessionsModal();
           showToast(`${sess.title} dihapus`);
@@ -2265,13 +2313,49 @@
     $('minusRound').disabled = state.rounds.length <= 1;
   }
 
+  const CRY_EMOJI_SVG = '<svg class="total-svg total-cry-svg" viewBox="0 0 36 36" aria-hidden="true">' +
+    '<circle cx="18" cy="18" r="16" fill="#ffd43b" stroke="#f08c00" stroke-width="1.5"/>' +
+    '<path d="M9.5 11.5c1.8-.9 3.6-.8 5 .2M26.5 11.5c-1.8-.9-3.6-.8-5 .2" stroke="#5c3400" stroke-width="1.8" stroke-linecap="round" fill="none"/>' +
+    '<path d="M9.5 15.5c1.6-1.5 3.6-1.5 5 0M21.5 15.5c1.6-1.5 3.6-1.5 5 0" stroke="#4a2800" stroke-width="2" stroke-linecap="round" fill="none"/>' +
+    '<path class="total-cry-tear-l" d="M10.3 17.2h3.6v9.2c0 1-.8 1.8-1.8 1.8s-1.8-.8-1.8-1.8z" fill="#38bdf8"/>' +
+    '<path class="total-cry-tear-r" d="M22.1 17.2h3.6v9.2c0 1-.8 1.8-1.8 1.8s-1.8-.8-1.8-1.8z" fill="#38bdf8"/>' +
+    '<ellipse cx="18" cy="24.8" rx="4.2" ry="4.8" fill="#5c2608"/>' +
+    '<ellipse cx="18" cy="27.2" rx="2.6" ry="1.8" fill="#fb7185"/>' +
+    '</svg>';
+
+  const ZANY_EMOJI_SVG = '<svg class="total-svg total-zany-svg" viewBox="0 0 36 36" aria-hidden="true">' +
+    '<circle cx="18" cy="18" r="16" fill="#ffd43b" stroke="#f08c00" stroke-width="1.5"/>' +
+    '<circle cx="12.5" cy="13.5" r="4.6" fill="#ffffff" stroke="#d97706" stroke-width=".9"/>' +
+    '<circle cx="24" cy="14.5" r="3.4" fill="#ffffff" stroke="#d97706" stroke-width=".9"/>' +
+    '<circle cx="13.8" cy="12.6" r="1.8" fill="#3b2308"/>' +
+    '<circle cx="22.8" cy="15.2" r="1.5" fill="#3b2308"/>' +
+    '<path d="M9.5 20.5c5.5 1.8 11.5 1.8 17 0 0 5.8-3.8 9.8-8.5 9.8s-8.5-4-8.5-9.8z" fill="#5c2608"/>' +
+    '<path d="M10.8 21c4.8 1.2 9.6 1.2 14.4 0-.7 1.4-2.2 2-7.2 2s-6.5-.6-7.2-2z" fill="#ffffff"/>' +
+    '<path d="M14.2 25.5c2.2 1 5.4 1 7.6 0l.4 5.2c.1 2.2-1.7 3.8-4.2 3.8s-4.3-1.6-4.2-3.8z" fill="#fb7185" stroke="#e11d48" stroke-width="1"/>' +
+    '<path d="M18 26.2v6" stroke="#e11d48" stroke-width="1.1" stroke-linecap="round"/>' +
+    '</svg>';
+
   function updateTotals() {
     const totals = getTotals();
     const hi = Math.max(...totals), lo = Math.min(...totals);
     document.querySelectorAll('.total').forEach((el, j) => {
-      el.textContent = totals[j];
-      el.classList.toggle('high', hi !== lo && totals[j] === hi);
-      el.classList.toggle('low', hi !== lo && totals[j] === lo);
+      const isHigh = hi !== lo && totals[j] === hi;
+      const isLow = hi !== lo && totals[j] === lo;
+      el.classList.toggle('high', isHigh);
+      el.classList.toggle('low', isLow);
+
+      const numSpan = document.createElement('span');
+      numSpan.className = 'total-num';
+      numSpan.textContent = String(totals[j]);
+
+      if (emojiEnabled && (isHigh || isLow)) {
+        const fx = document.createElement('span');
+        fx.className = 'total-fx';
+        fx.innerHTML = isHigh ? CRY_EMOJI_SVG : ZANY_EMOJI_SVG;
+        el.replaceChildren(numSpan, fx);
+      } else {
+        el.replaceChildren(numSpan);
+      }
     });
   }
 
@@ -2431,8 +2515,7 @@
     const lbl = $('themeBtnLabel');
     if (lbl) lbl.textContent = found.id === 'default' ? 'Tema' : found.name;
     if (persist) {
-      try { localStorage.setItem(THEME_KEY, currentTheme); } catch (e) {}
-      idbSet(THEME_KEY, currentTheme);
+      setActiveTablePref({ theme: currentTheme });
     }
   }
 
@@ -2446,8 +2529,7 @@
     const lbl = $('layoutBtnLabel');
     if (lbl) lbl.textContent = found.id === 'default' ? 'Layout' : 'Bawah';
     if (persist) {
-      try { localStorage.setItem(LAYOUT_KEY, currentLayout); } catch (e) {}
-      idbSet(LAYOUT_KEY, currentLayout);
+      setActiveTablePref({ layout: currentLayout });
     }
   }
 
@@ -2519,6 +2601,30 @@
 
     menuEl.hidden = false;
     btnEl.setAttribute('aria-expanded', 'true');
+  }
+
+  function applyEmojiUi(persist) {
+    const btn = $('emojiBtn');
+    const lbl = $('emojiBtnLabel');
+    if (btn) {
+      btn.classList.toggle('on', emojiEnabled);
+      btn.setAttribute('aria-pressed', emojiEnabled ? 'true' : 'false');
+    }
+    if (lbl) lbl.textContent = emojiEnabled ? 'Emoji: ON' : 'Emoji: OFF';
+    if (persist) {
+      setActiveTablePref({ emoji: emojiEnabled });
+    }
+    updateTotals();
+  }
+
+  if ($('emojiBtn')) {
+    $('emojiBtn').onclick = e => {
+      e.stopPropagation();
+      closeDockMenus();
+      emojiEnabled = !emojiEnabled;
+      applyEmojiUi(true);
+      showToast(emojiEnabled ? 'Emoji skor diaktifkan' : 'Emoji skor dimatikan');
+    };
   }
 
   if ($('themeBtn')) {
@@ -2876,8 +2982,7 @@
 
   setTimeout(hideAppLoader, 3500);
 
-  applyTheme(currentTheme, false);
-  applyLayout(currentLayout, false);
+  applyActiveTablePrefs();
   updateAutoSoundLabel();
   updateVoiceUi();
   updateCloudMenuLabel();

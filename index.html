@@ -71,10 +71,7 @@
 </div>
 <header>
   <button id="menuButton" aria-expanded="false" aria-controls="menu"><i class="fa-solid fa-bars"></i> Menu</button>
-  <div class="header-center">
-    <div class="header-title">C.211 Official ScoreKeeper</div>
-    <button type="button" class="header-table" id="activeTableBtn" title="Pilih atau tambah meja"><i class="fa-solid fa-table-columns"></i> <span id="activeTableName">Meja 1</span></button>
-  </div>
+  <div class="header-title">C.211 Official ScoreKeeper</div>
   <button id="soundButton" aria-label="Putar suara skor tertinggi" title="Suara skor tertinggi"><i class="fa-solid fa-volume-high"></i></button>
   <div class="menu" id="menu" hidden>
     <button data-action="roster"><i class="fa-solid fa-users"></i> Daftar Pemain</button>
@@ -85,6 +82,10 @@
     <button data-action="new"><i class="fa-solid fa-rotate-right"></i> Save &amp; Reset Game Ini</button>
   </div>
 </header>
+
+<div class="table-bar">
+  <button type="button" class="table-pill" id="activeTableBtn" title="Pilih atau tambah meja"><span id="activeTableName">Meja 1</span></button>
+</div>
 
 <main>
   <div class="controls-bar">
@@ -115,12 +116,20 @@
     </button>
     <div class="dock-menu left" id="layoutMenu" role="menu" hidden></div>
   </div>
-  <div class="dock-group">
-    <button type="button" class="dock-btn" id="themeBtn" aria-expanded="false" aria-controls="themeMenu" title="Pilih tema tampilan">
-      <i class="fa-solid fa-palette"></i>
-      <span id="themeBtnLabel">Tema</span>
-    </button>
-    <div class="dock-menu right" id="themeMenu" role="menu" hidden></div>
+  <div class="dock-right">
+    <div class="dock-group">
+      <button type="button" class="dock-btn" id="emojiBtn" aria-pressed="true" title="Aktifkan/nonaktifkan emoji di badge total">
+        <i class="fa-solid fa-face-laugh-beam"></i>
+        <span id="emojiBtnLabel">Emoji: ON</span>
+      </button>
+    </div>
+    <div class="dock-group">
+      <button type="button" class="dock-btn" id="themeBtn" aria-expanded="false" aria-controls="themeMenu" title="Pilih tema tampilan">
+        <i class="fa-solid fa-palette"></i>
+        <span id="themeBtnLabel">Tema</span>
+      </button>
+      <div class="dock-menu right" id="themeMenu" role="menu" hidden></div>
+    </div>
   </div>
 </div>
 
