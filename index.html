@@ -19,14 +19,13 @@
   <button id="menuButton" aria-expanded="false" aria-controls="menu"><i class="fa-solid fa-bars"></i> Menu</button>
   <div class="header-center">
     <div class="header-title">C.211 Official ScoreKeeper</div>
-    <button type="button" class="header-table" id="activeTableBtn" title="Pilih atau tambah meja"><i class="fa-solid fa-table-columns"></i> <span id="activeTableName">Game 1</span></button>
+    <button type="button" class="header-table" id="activeTableBtn" title="Pilih atau tambah meja"><i class="fa-solid fa-table-columns"></i> <span id="activeTableName">Meja 1</span></button>
   </div>
   <button id="soundButton" aria-label="Putar suara skor tertinggi" title="Suara skor tertinggi"><i class="fa-solid fa-volume-high"></i></button>
   <div class="menu" id="menu" hidden>
     <button data-action="roster"><i class="fa-solid fa-users"></i> Daftar Pemain</button>
-    <button data-action="player"><i class="fa-solid fa-user-plus"></i> Add Player</button>
-    <button data-action="leaderboard"><i class="fa-solid fa-trophy"></i> Riwayat Kalah</button>
-    <button data-action="newslot"><i class="fa-solid fa-table-columns"></i> Tambah Meja / Game Baru</button>
+    <button data-action="leaderboard"><i class="fa-solid fa-trophy"></i> Leaderboard History</button>
+    <button data-action="newslot"><i class="fa-solid fa-table-columns"></i> Tambah / Pilih Meja</button>
     <button data-action="voice" id="voiceMenu"><i class="fa-solid fa-microphone"></i> Input Suara: ON</button>
     <button data-action="sound" id="autoSoundMenu"><i class="fa-solid fa-volume-high"></i> Auto Sound: ON</button>
     <button data-action="new"><i class="fa-solid fa-rotate-right"></i> Save &amp; Reset Game Ini</button>
@@ -57,7 +56,7 @@
 <div class="modal-backdrop" id="historyModal" hidden>
   <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
     <div class="modal-header">
-      <h2 id="modalTitle"><i class="fa-solid fa-trophy"></i> Riwayat Kalah Terbanyak – Terdikit</h2>
+      <h2 id="modalTitle"><i class="fa-solid fa-trophy"></i> Leaderboard History</h2>
       <button class="modal-close" id="closeModal" aria-label="Tutup"><i class="fa-solid fa-xmark"></i></button>
     </div>
     <div class="modal-body" id="modalBody"></div>
@@ -88,7 +87,7 @@
 <div class="modal-backdrop" id="sessionsModal" hidden>
   <div class="modal" role="dialog" aria-modal="true" aria-labelledby="sessionsTitle">
     <div class="modal-header">
-      <h2 id="sessionsTitle"><i class="fa-solid fa-table-columns"></i> Meja / Game Berjalan</h2>
+      <h2 id="sessionsTitle"><i class="fa-solid fa-table-columns"></i> Meja Berjalan</h2>
       <button class="modal-close" id="closeSessionsModal" aria-label="Tutup"><i class="fa-solid fa-xmark"></i></button>
     </div>
     <div class="modal-body" id="sessionsBody"></div>
@@ -98,7 +97,7 @@
 <div class="modal-backdrop" id="newTableModal" hidden>
   <div class="modal modal-compact" role="dialog" aria-modal="true" aria-labelledby="newTableTitle">
     <div class="modal-header">
-      <h2 id="newTableTitle"><i class="fa-solid fa-plus"></i> Judul Meja / Game Baru</h2>
+      <h2 id="newTableTitle"><i class="fa-solid fa-plus"></i> Judul Meja Baru</h2>
       <button class="modal-close" id="closeNewTableModal" aria-label="Tutup"><i class="fa-solid fa-xmark"></i></button>
     </div>
     <div class="modal-body">
@@ -110,6 +109,24 @@
           <button class="btn-action primary" type="submit"><i class="fa-solid fa-check"></i> Buat Meja</button>
         </div>
       </form>
+    </div>
+  </div>
+</div>
+
+<div class="modal-backdrop" id="saveResetModal" hidden>
+  <div class="modal modal-compact" role="dialog" aria-modal="true" aria-labelledby="saveResetTitle">
+    <div class="modal-header">
+      <h2 id="saveResetTitle"><i class="fa-solid fa-rotate-right"></i> Save &amp; Reset Game</h2>
+      <button class="modal-close" id="closeSaveResetModal" aria-label="Tutup"><i class="fa-solid fa-xmark"></i></button>
+    </div>
+    <div class="modal-body">
+      <p class="modal-note" id="saveResetDesc"></p>
+      <div class="save-reset-actions">
+        <button class="btn-action primary" type="button" id="confirmSaveOnlyBtn"><i class="fa-solid fa-floppy-disk"></i> Save</button>
+        <button class="btn-action danger" type="button" id="confirmResetOnlyBtn"><i class="fa-solid fa-rotate-left"></i> Reset</button>
+        <button class="btn-action" type="button" id="confirmSaveResetBtn"><i class="fa-solid fa-rotate-right"></i> Save &amp; Reset</button>
+        <button class="btn-action" type="button" id="cancelSaveResetBtn">Batal</button>
+      </div>
     </div>
   </div>
 </div>

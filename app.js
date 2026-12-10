@@ -68,7 +68,7 @@
   let confirmDeleteTimer = null;
   let sessions = [{
     id: 'game-1',
-    title: 'Game 1',
+    title: 'Meja 1',
     updatedAt: new Date().toISOString(),
     state: makeEmptyState()
   }];
@@ -512,9 +512,15 @@
       }
     }
 
+    const normalizeSessionTitle = (rawTitle, idx) => {
+      const clean = String(rawTitle || '').trim();
+      if (!clean) return 'Meja ' + (idx + 1);
+      return /^Game\s+(\d+)$/i.test(clean) ? clean.replace(/^Game\s+/i, 'Meja ') : clean;
+    };
+
     const incomingSessions = p.sessions.map((item, idx) => ({
       id: String(item.id),
-      title: String(item.title || ('Game ' + (idx + 1))),
+      title: normalizeSessionTitle(item.title, idx),
       updatedAt: item.updatedAt || new Date().toISOString(),
       state: item.state
     }));
@@ -600,8 +606,35 @@
     render();
   }
 
+  function getUsedPlayerIdsInAllSessions() {
+    const used = new Set();
+    sessions.forEach(s => {
+      ensureStatePlayerIds(s.state);
+      (s.state.playerIds || []).forEach(pid => {
+        if (pid) used.add(pid);
+      });
+    });
+    return used;
+  }
+
   function createNewSession(customTitle, customNames, customPlayerIds) {
     getActiveSession();
+    let initNames = customNames;
+    let initIds = customPlayerIds;
+    if (!Array.isArray(initNames) || !initNames.length) {
+      const usedIds = getUsedPlayerIdsInAllSessions();
+      const freePlayers = playerRoster.filter(p => !usedIds.has(p.id));
+      if (!freePlayers.length) {
+        closeNewTableModal();
+        closeSessionsModal();
+        showToast('Semua pemain sudah dipakai di meja lain — tambah dulu di Daftar Pemain');
+        openRosterModal();
+        return null;
+      }
+      const picked = freePlayers.slice(0, 4);
+      initNames = picked.map(p => p.name);
+      initIds = picked.map(p => p.id);
+    }
     const nextNum = sessions.length + 1;
     const cleanTitle = String(customTitle || '').trim().slice(0, 30) || ('Meja ' + nextNum);
     const newId = 'game-' + Date.now() + '-' + Math.random().toString(36).slice(2, 5);
@@ -609,7 +642,7 @@
       id: newId,
       title: cleanTitle,
       updatedAt: new Date().toISOString(),
-      state: makeEmptyState(customNames || state.names, customPlayerIds || state.playerIds)
+      state: makeEmptyState(initNames, initIds)
     };
     sessions.push(newSess);
     activeSessionId = newSess.id;
@@ -1392,13 +1425,14 @@
         }
 
         if (!map.has(key)) {
-          map.set(key, { name: displayName, losses: 0, games: 0, totalScore: 0 });
+          map.set(key, { name: displayName, losses: 0, wins: 0, games: 0, totalScore: 0 });
         }
         const entry = map.get(key);
         entry.name = displayName;
         entry.games += 1;
         entry.totalScore += Number(p.total) || 0;
         if (p.lost) entry.losses += 1;
+        if (p.won) entry.wins += 1;
       }
     }
     return Array.from(map.values()).sort((a, b) =>
@@ -1422,14 +1456,14 @@
 
     const liveTitle = document.createElement('div');
     liveTitle.className = 'live-title';
-    liveTitle.innerHTML = `<i class="fa-solid fa-gamepad"></i> Permainan Berjalan (${sessions.length})`;
+    liveTitle.innerHTML = `<i class="fa-solid fa-table-columns"></i> Meja Berjalan (${sessions.length})`;
 
     const liveBtns = document.createElement('div');
     liveBtns.className = 'session-actions';
 
     const addSlotBtn = document.createElement('button');
     addSlotBtn.className = 'session-btn on';
-    addSlotBtn.innerHTML = '<i class="fa-solid fa-plus"></i> Game Baru';
+    addSlotBtn.innerHTML = '<i class="fa-solid fa-plus"></i> Meja Baru';
     addSlotBtn.onclick = () => {
       openNewTableModal();
     };
@@ -1532,6 +1566,14 @@
   }
 
   function openNewTableModal() {
+    const usedIds = getUsedPlayerIdsInAllSessions();
+    const hasFreePlayer = playerRoster.some(p => !usedIds.has(p.id));
+    if (!hasFreePlayer) {
+      closeSessionsModal();
+      showToast('Semua pemain sudah dipakai di meja lain — tambah dulu di Daftar Pemain');
+      openRosterModal();
+      return;
+    }
     const modal = $('newTableModal');
     const input = $('newTableName');
     if (!modal || !input) return;
@@ -1563,6 +1605,74 @@
     return matches.filter(m => new Date(m.date).getTime() >= minMs);
   }
 
+  function buildLeaderboardSection(titleText, items, mode) {
+    const frag = document.createDocumentFragment();
+    const title = document.createElement('h3');
+    title.className = 'section-title';
+    title.textContent = titleText;
+    frag.append(title);
+
+    const rankList = document.createElement('div');
+    rankList.className = 'rank-list';
+    const isWins = mode === 'wins';
+    const values = items.map(x => (isWins ? x.wins : x.losses));
+    const topVal = Math.max(...values);
+    const minVal = Math.min(...values);
+
+    items.forEach((item, idx) => {
+      const val = isWins ? item.wins : item.losses;
+      const row = document.createElement('div');
+      row.className = 'rank-item';
+
+      const left = document.createElement('div');
+      left.className = 'rank-left';
+
+      const pos = document.createElement('div');
+      const posMod = val > 0 && val === topVal ? (isWins ? ' win' : ' top') : '';
+      pos.className = 'rank-pos' + posMod;
+      pos.textContent = '#' + (idx + 1);
+
+      const info = document.createElement('div');
+      info.style.minWidth = '0';
+
+      const nameEl = document.createElement('div');
+      nameEl.className = 'rank-name';
+      nameEl.textContent = item.name;
+
+      const avg = item.games ? Math.round((item.totalScore / item.games) * 10) / 10 : 0;
+      const meta = document.createElement('div');
+      meta.className = 'rank-meta';
+      meta.textContent = `${item.games} game • Rata-rata ${avg} poin`;
+
+      info.append(nameEl, meta);
+      left.append(pos, info);
+
+      const badges = document.createElement('div');
+      badges.className = 'rank-badges';
+
+      const badge = document.createElement('div');
+      if (isWins) {
+        const winClass = val === 0 ? 'zero' : (val === topVal ? 'top' : '');
+        badge.className = 'win-badge' + (winClass ? ' ' + winClass : '');
+        badge.textContent = `${val}x Menang`;
+      } else {
+        const lossClass = val === 0
+          ? 'zero'
+          : val === topVal
+            ? 'top'
+            : (items.length > 1 && val === minVal && minVal < topVal ? 'low' : '');
+        badge.className = 'loss-badge' + (lossClass ? ' ' + lossClass : '');
+        badge.textContent = `${val}x Kalah`;
+      }
+
+      badges.append(badge);
+      row.append(left, badges);
+      rankList.append(row);
+    });
+    frag.append(rankList);
+    return frag;
+  }
+
   function renderHistoryModal() {
     const body = $('modalBody');
     body.replaceChildren();
@@ -1571,11 +1681,6 @@
     $('clearHistoryBtn').textContent = 'Hapus Riwayat';
     $('clearHistoryBtn').disabled = matches.length === 0;
     $('saveCurrentBtn').disabled = !hasAnyScore();
-
-    const rankTitle = document.createElement('h3');
-    rankTitle.className = 'section-title';
-    rankTitle.textContent = 'Riwayat Kalah Terbanyak sampai Terdikit';
-    body.append(rankTitle);
 
     const periodDefs = [
       { id: 'all', label: 'Semua' },
@@ -1608,60 +1713,23 @@
         empty.textContent = 'Belum ada riwayat tersimpan. Klik "Simpan Game Saat Ini" atau "Save & Reset Game Ini" setelah bermain.';
       } else {
         const activeLabel = (periodDefs.find(f => f.id === historyPeriod) || {}).label || '';
-        empty.textContent = `Belum ada riwayat kalah untuk periode "${activeLabel}".`;
+        empty.textContent = `Belum ada riwayat untuk periode "${activeLabel}".`;
       }
       body.append(empty);
       return;
     }
 
-    const rankList = document.createElement('div');
-    rankList.className = 'rank-list';
-    const topLosses = Math.max(...leaderboard.map(x => x.losses));
-    const minLosses = Math.min(...leaderboard.map(x => x.losses));
+    const winLeaderboard = [...leaderboard].sort((a, b) =>
+      b.wins - a.wins ||
+      a.totalScore - b.totalScore ||
+      b.games - a.games ||
+      a.name.localeCompare(b.name, 'id')
+    );
 
-    leaderboard.forEach((item, idx) => {
-      const row = document.createElement('div');
-      row.className = 'rank-item';
-
-      const left = document.createElement('div');
-      left.className = 'rank-left';
-
-      const pos = document.createElement('div');
-      pos.className = 'rank-pos' + (item.losses > 0 && item.losses === topLosses ? ' top' : '');
-      pos.textContent = '#' + (idx + 1);
-
-      const info = document.createElement('div');
-      info.style.minWidth = '0';
-
-      const nameEl = document.createElement('div');
-      nameEl.className = 'rank-name';
-      nameEl.textContent = item.name;
-
-      const avg = item.games ? Math.round((item.totalScore / item.games) * 10) / 10 : 0;
-      const meta = document.createElement('div');
-      meta.className = 'rank-meta';
-      meta.textContent = `${item.games} game • Rata-rata ${avg} poin`;
-
-      info.append(nameEl, meta);
-      left.append(pos, info);
-
-      const badges = document.createElement('div');
-      badges.className = 'rank-badges';
-
-      const lossBadge = document.createElement('div');
-      const lossClass = item.losses === 0
-        ? 'zero'
-        : item.losses === topLosses
-          ? 'top'
-          : (leaderboard.length > 1 && item.losses === minLosses && minLosses < topLosses ? 'low' : '');
-      lossBadge.className = 'loss-badge' + (lossClass ? ' ' + lossClass : '');
-      lossBadge.textContent = `${item.losses}x Kalah`;
-
-      badges.append(lossBadge);
-      row.append(left, badges);
-      rankList.append(row);
-    });
-    body.append(rankList);
+    body.append(
+      buildLeaderboardSection('Riwayat Kalah Terbanyak sampai Terdikit', leaderboard, 'losses'),
+      buildLeaderboardSection('Riwayat Menang Terbanyak sampai Terdikit', winLeaderboard, 'wins')
+    );
   }
 
   function openHistoryModal() {
@@ -1963,10 +2031,10 @@
 
   function addNextRosterPlayer() {
     ensureStatePlayerIds(state);
-    const usedIds = new Set(state.playerIds || []);
+    const usedIds = getUsedPlayerIdsInAllSessions();
     const nextPlayer = playerRoster.find(p => !usedIds.has(p.id));
     if (!nextPlayer) {
-      showToast('Semua pemain di daftar sudah masuk — tambah dulu di Daftar Pemain');
+      showToast('Semua pemain sudah dipakai — tambah dulu di Daftar Pemain');
       openRosterModal();
       return false;
     }
@@ -2006,9 +2074,20 @@
     picker.append(head);
 
     ensureStatePlayerIds(state);
-    const usedByOthers = new Set(
-      (state.playerIds || []).filter((_, idx) => idx !== colIdx)
-    );
+    const usedByOthers = new Set();
+    const takenInOtherTable = new Map();
+    sessions.forEach(sess => {
+      ensureStatePlayerIds(sess.state);
+      (sess.state.playerIds || []).forEach((pid, idx) => {
+        if (sess.id === activeSessionId && idx === colIdx) return;
+        if (pid) {
+          usedByOthers.add(pid);
+          if (sess.id !== activeSessionId && !takenInOtherTable.has(pid)) {
+            takenInOtherTable.set(pid, sess.title);
+          }
+        }
+      });
+    });
     const currentId = (state.playerIds && state.playerIds[colIdx]) || '';
 
     const getPickerRank = p => {
@@ -2042,6 +2121,9 @@
         const tag = document.createElement('span');
         tag.className = 'pick-tag';
         tag.textContent = 'Dipakai';
+        if (takenInOtherTable.has(rPlayer.id)) {
+          opt.title = 'Sudah dipakai di ' + takenInOtherTable.get(rPlayer.id);
+        }
         opt.append(tag);
       }
 
@@ -2089,9 +2171,11 @@
     if (tableLabel) tableLabel.textContent = activeSess.title;
     const b = $('board');
     b.replaceChildren();
+    b.classList.toggle('many', state.names.length > 5);
+    b.style.setProperty('--cols', String(state.names.length));
     b.style.gridTemplateColumns = state.names.length <= 5
       ? `repeat(${state.names.length},minmax(0,1fr))`
-      : `repeat(${state.names.length},minmax(58px,1fr))`;
+      : `repeat(${state.names.length},minmax(88px,1fr))`;
 
     ensureRosterCoversBoard();
 
@@ -2352,20 +2436,74 @@
       updateAutoSoundLabel();
       showToast(autoSound ? 'Auto Sound diaktifkan' : 'Auto Sound dimatikan');
     } else if (a === 'new') {
-      if (autoSound) triggerSound(false);
-      const saved = recordCurrentGame();
-      remember();
-      state.rounds = state.rounds.map(row => row.map(() => 0));
-      r = 0; c = 0;
-      fresh = true;
-      saveState();
-      render();
-      highlight();
-      if (!autoSound || !saved) {
-        showToast(saved ? 'Hasil game disimpan ke Supabase & papan direset' : 'Papan game baru siap');
-      }
+      openSaveResetModal();
     }
   };
+
+  function openSaveResetModal() {
+    const modal = $('saveResetModal');
+    if (!modal) return;
+    const sess = getActiveSession();
+    const desc = $('saveResetDesc');
+    if (desc) {
+      desc.textContent = `${sess.title}: pilih Save untuk menyimpan skor ke Leaderboard History, atau Reset untuk mengembalikan semua angka skor di meja ini ke 0 (meja dan pemain tetap ada).`;
+    }
+    const emptyScore = !hasAnyScore();
+    if ($('confirmSaveOnlyBtn')) $('confirmSaveOnlyBtn').disabled = emptyScore;
+    if ($('confirmSaveResetBtn')) $('confirmSaveResetBtn').disabled = emptyScore;
+    modal.hidden = false;
+  }
+
+  function closeSaveResetModal() {
+    const modal = $('saveResetModal');
+    if (modal) modal.hidden = true;
+  }
+
+  function resetCurrentBoardScores() {
+    remember();
+    state.rounds = state.rounds.map(row => row.map(() => 0));
+    r = 0; c = 0;
+    fresh = true;
+    saveState();
+    render();
+    highlight();
+  }
+
+  if ($('closeSaveResetModal')) $('closeSaveResetModal').onclick = closeSaveResetModal;
+  if ($('cancelSaveResetBtn')) $('cancelSaveResetBtn').onclick = closeSaveResetModal;
+  if ($('saveResetModal')) {
+    $('saveResetModal').onclick = e => {
+      if (e.target === $('saveResetModal')) closeSaveResetModal();
+    };
+  }
+  if ($('confirmSaveOnlyBtn')) {
+    $('confirmSaveOnlyBtn').onclick = () => {
+      if (autoSound) triggerSound(false);
+      const saved = recordCurrentGame();
+      closeSaveResetModal();
+      if (saved && !autoSound) {
+        showToast('Skor game saat ini disimpan ke Leaderboard History');
+      }
+    };
+  }
+  if ($('confirmResetOnlyBtn')) {
+    $('confirmResetOnlyBtn').onclick = () => {
+      resetCurrentBoardScores();
+      closeSaveResetModal();
+      showToast('Semua angka skor di meja ini direset ke 0');
+    };
+  }
+  if ($('confirmSaveResetBtn')) {
+    $('confirmSaveResetBtn').onclick = () => {
+      if (autoSound) triggerSound(false);
+      const saved = recordCurrentGame();
+      resetCurrentBoardScores();
+      closeSaveResetModal();
+      if (!autoSound || !saved) {
+        showToast(saved ? 'Skor disimpan ke Leaderboard History & angka direset ke 0' : 'Semua angka skor di meja ini direset ke 0');
+      }
+    };
+  }
 
   $('closeModal').onclick = closeHistoryModal;
   $('historyModal').onclick = e => {
@@ -2406,6 +2544,7 @@
         return;
       }
       const created = createNewSession(title);
+      if (!created) return;
       closeNewTableModal();
       closeSessionsModal();
       showToast(`${created.title} dibuka (meja sebelumnya tetap aman)`);
@@ -2470,7 +2609,7 @@
   document.addEventListener('click', e => {
     if (!e.target.closest('header')) toggleMenu(false);
     if (!e.target.closest('#playerPicker,.name')) closePlayerPicker();
-    if (!e.target.closest('.cell,#keys,#micButton') && $('historyModal').hidden && $('rosterModal').hidden && $('sessionsModal').hidden && (!$('newTableModal') || $('newTableModal').hidden) && $('playerPicker').hidden) {
+    if (!e.target.closest('.cell,#keys,#micButton') && $('historyModal').hidden && $('rosterModal').hidden && $('sessionsModal').hidden && (!$('newTableModal') || $('newTableModal').hidden) && (!$('saveResetModal') || $('saveResetModal').hidden) && $('playerPicker').hidden) {
       active = false;
       fresh = true;
       highlight();
@@ -2481,6 +2620,10 @@
   document.addEventListener('keydown', e => {
     if (!$('playerPicker').hidden) {
       if (e.key === 'Escape') closePlayerPicker();
+      return;
+    }
+    if ($('saveResetModal') && !$('saveResetModal').hidden) {
+      if (e.key === 'Escape') closeSaveResetModal();
       return;
     }
     if ($('newTableModal') && !$('newTableModal').hidden) {

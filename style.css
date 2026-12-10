@@ -190,6 +190,13 @@ main{
   font-size:clamp(16px,min(4.2vw,3.2dvh),28px);
   text-align:center;
 }
+.board.many{
+  width:max-content;
+  min-width:100%;
+}
+.board.many .name{
+  font-size:clamp(14px,3.6vw,18px);
+}
 .name,.cell,.total{
   width:100%;
   border:0;
@@ -540,6 +547,7 @@ button:focus-visible{outline:2px solid #fff;outline-offset:-3px}
   flex-shrink:0;
 }
 .rank-pos.top{background:#a52222}
+.rank-pos.win{background:#207c40}
 .rank-name{
   font-weight:bold;
   font-size:16px;
@@ -560,7 +568,7 @@ button:focus-visible{outline:2px solid #fff;outline-offset:-3px}
   flex-wrap:wrap;
   justify-content:flex-end;
 }
-.pts-badge,.loss-badge{
+.pts-badge,.loss-badge,.win-badge{
   background:#3a3a3a;
   color:#fff;
   font-weight:bold;
@@ -570,7 +578,8 @@ button:focus-visible{outline:2px solid #fff;outline-offset:-3px}
   white-space:nowrap;
 }
 .pts-badge.top,.loss-badge.top{background:#a52222}
-.pts-badge.low,.loss-badge.low,.loss-badge.zero{background:#207c40;color:#fff}
+.pts-badge.low,.loss-badge.low,.loss-badge.zero,.win-badge.top{background:#207c40;color:#fff}
+.win-badge.zero{background:#7d1d1d;color:#fff}
 .live-card{
   background:#1c251f;
   border:1px solid #2d4c37;
@@ -767,6 +776,11 @@ button:focus-visible{outline:2px solid #fff;outline-offset:-3px}
   justify-content:flex-end;
   gap:8px;
 }
+.save-reset-actions{
+  display:grid;
+  grid-template-columns:1fr 1fr;
+  gap:8px;
+}
 .roster-tag{
   flex-shrink:0;
   font-size:11px;
@@ -856,7 +870,29 @@ button:focus-visible{outline:2px solid #fff;outline-offset:-3px}
 @media(min-width:768px){
   header{height:54px}
   .menu{top:52px}
-  main{padding:16px 16px 24px}
+  main{
+    max-width:1360px;
+    padding:16px 24px 24px;
+  }
+  .controls-bar,
+  .keys{
+    width:100%;
+    max-width:760px;
+    margin-left:auto;
+    margin-right:auto;
+  }
   .controls-bar{justify-content:center;gap:28px;margin-bottom:12px}
+  .board{
+    width:min(100%,760px);
+    margin:0 auto;
+  }
+  .board.many{
+    width:min(100%,max(760px,calc(var(--cols,6) * 140px)));
+    min-width:0;
+    grid-template-columns:repeat(var(--cols,6),minmax(96px,1fr)) !important;
+  }
+  .board.many .name{
+    font-size:clamp(15px,1.7vw,21px);
+  }
   .keys{margin-top:14px}
 }
