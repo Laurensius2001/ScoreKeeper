@@ -7,29 +7,65 @@
 
   const STATE_KEY = 'offline-scorekeeper-v1';
   const SESSIONS_KEY = 'c211-scorekeeper-sessions-v1';
+  const ACTIVE_SESSION_KEY = 'c211-scorekeeper-active-session-v1';
   const ROSTER_KEY = 'c211-scorekeeper-roster-v1';
   const ALIASES_KEY = 'c211-scorekeeper-aliases-v1';
   const HISTORY_KEY = 'c211-scorekeeper-history-v1';
   const DELETED_KEY = 'c211-scorekeeper-deleted-v1';
+  const DELETED_PLAYERS_KEY = 'c211-scorekeeper-deleted-players-v1';
+  const DELETED_SESSIONS_KEY = 'c211-scorekeeper-deleted-sessions-v1';
   const SYNC_META_KEY = 'c211-scorekeeper-syncmeta-v1';
   const SOUND_KEY = 'c211-scorekeeper-sound-v1';
   const VOICE_KEY = 'c211-scorekeeper-voice-v1';
   const IDB_NAME = 'c211-scorekeeper-db';
   const IDB_STORE = 'kv';
 
-  const DEFAULT_ROSTER = ['ali', 'rafi', 'loren', 'suns'];
+  function hashString36(str) {
+    let h1 = 2166136261;
+    let h2 = 5381;
+    for (let i = 0; i < str.length; i++) {
+      const ch = str.charCodeAt(i);
+      h1 ^= ch;
+      h1 = Math.imul(h1, 16777619);
+      h2 = (Math.imul(h2, 33) ^ ch) >>> 0;
+    }
+    const part1 = (h1 >>> 0).toString(36).toUpperCase().padStart(3, '0').slice(-3);
+    const part2 = (h2 >>> 0).toString(36).toUpperCase().padStart(3, '0').slice(-3);
+    return part1 + part2;
+  }
 
-  function makeEmptyState(names) {
-    const cleanNames = Array.isArray(names) && names.length ? [...names] : [...DEFAULT_ROSTER];
+  function makeLegacyPlayerId(name) {
+    const clean = String(name || '').trim().toLowerCase() || 'player';
+    return 'P-' + hashString36(clean);
+  }
+
+  const DEFAULT_ROSTER = ['ali', 'rafi', 'loren', 'suns'].map(name => ({
+    id: makeLegacyPlayerId(name),
+    name
+  }));
+
+  function makeEmptyState(names, playerIds) {
+    const basePlayers = Array.isArray(names) && names.length
+      ? names.map((n, idx) => {
+          const clean = String(n || '').trim() || ('Player ' + (idx + 1));
+          const explicitId = Array.isArray(playerIds) && playerIds[idx] ? String(playerIds[idx]).trim() : '';
+          return { id: explicitId || makeLegacyPlayerId(clean), name: clean };
+        })
+      : DEFAULT_ROSTER;
     return {
-      names: cleanNames,
-      rounds: Array.from({ length: 7 }, () => cleanNames.map(() => 0))
+      names: basePlayers.map(p => p.name),
+      playerIds: basePlayers.map(p => p.id),
+      rounds: Array.from({ length: 7 }, () => basePlayers.map(() => 0))
     };
   }
 
-  let playerRoster = [...DEFAULT_ROSTER];
+  let playerRoster = DEFAULT_ROSTER.map(p => ({ ...p }));
   let nameAliases = {};
+  let deletedPlayers = [];
+  let deletedSessionIds = [];
   let editingRosterKey = null;
+  let confirmDeleteRosterId = null;
+  let confirmDeleteTimer = null;
   let sessions = [{
     id: 'game-1',
     title: 'Game 1',
@@ -37,6 +73,7 @@
     state: makeEmptyState()
   }];
   let activeSessionId = 'game-1';
+  let hasLocalActiveSession = false;
   let state = sessions[0].state;
   let localHistory = [];
   let deletedIds = [];
@@ -112,20 +149,104 @@
     );
   }
 
-  function sanitizeRoster(arr) {
+  function sanitizeDeletedPlayers(arr) {
     if (!Array.isArray(arr)) return [];
-    const seen = new Set();
-    const out = [];
+    const map = new Map();
     for (const raw of arr) {
-      const clean = String(raw || '').trim().slice(0, 30);
-      if (!clean) continue;
-      const key = clean.toLowerCase();
-      if (!seen.has(key)) {
-        seen.add(key);
-        out.push(clean);
+      if (!raw || typeof raw !== 'object') continue;
+      const id = String(raw.id || '').trim();
+      const nameLower = String(raw.nameLower || raw.name || '').trim().toLowerCase();
+      const deletedAt = Number(raw.deletedAt) || 0;
+      if (!id) continue;
+      const prev = map.get(id);
+      if (!prev || deletedAt > prev.deletedAt) {
+        map.set(id, { id, nameLower, deletedAt });
       }
     }
+    return Array.from(map.values()).slice(-500);
+  }
+
+  function mergeDeletedPlayers(remoteArr) {
+    const incoming = sanitizeDeletedPlayers(remoteArr);
+    if (!incoming.length) return false;
+    const prevLen = deletedPlayers.length;
+    const map = new Map(deletedPlayers.map(d => [d.id, d]));
+    let changed = false;
+    for (const item of incoming) {
+      const cur = map.get(item.id);
+      if (!cur || item.deletedAt > cur.deletedAt) {
+        map.set(item.id, item);
+        changed = true;
+      }
+    }
+    if (changed) {
+      deletedPlayers = Array.from(map.values()).slice(-500);
+      saveDeletedPlayers();
+    }
+    return changed || deletedPlayers.length !== prevLen;
+  }
+
+  function makeNewPlayerId() {
+    const used = new Set([
+      ...playerRoster.map(p => p.id),
+      ...deletedPlayers.map(d => d.id)
+    ]);
+    let id = '';
+    do {
+      const t = Date.now().toString(36).toUpperCase().slice(-3);
+      const rPart = Math.random().toString(36).toUpperCase().slice(2, 5).padEnd(3, '0');
+      id = 'P-' + t + rPart;
+    } while (used.has(id));
+    return id;
+  }
+
+  function isInvalidRosterName(name) {
+    const clean = String(name || '').trim();
+    return !clean || /^\[object\s/i.test(clean);
+  }
+
+  function sanitizeRoster(arr) {
+    if (!Array.isArray(arr)) return [];
+    const seenNames = new Set();
+    const seenIds = new Set();
+    const deletedIdSet = new Set(deletedPlayers.map(d => d.id));
+    const out = [];
+    for (const raw of arr) {
+      const isObj = Boolean(raw && typeof raw === 'object');
+      const rawName = isObj ? (typeof raw.name === 'string' ? raw.name : '') : (typeof raw === 'string' ? raw : '');
+      const cleanName = rawName.trim().slice(0, 30);
+      if (isInvalidRosterName(cleanName)) continue;
+      const nameKey = cleanName.toLowerCase();
+      if (seenNames.has(nameKey)) continue;
+
+      const existing = typeof getRosterByName === 'function' ? getRosterByName(cleanName) : null;
+      let id = isObj && typeof raw.id === 'string' && raw.id.trim()
+        ? raw.id.trim()
+        : (existing ? existing.id : makeLegacyPlayerId(cleanName));
+      if (!id) id = makeLegacyPlayerId(cleanName);
+      if (deletedIdSet.has(id)) continue;
+      if (seenIds.has(id)) {
+        let suffix = 1;
+        while (seenIds.has(id + '-' + suffix) || deletedIdSet.has(id + '-' + suffix)) suffix++;
+        id = id + '-' + suffix;
+      }
+
+      seenNames.add(nameKey);
+      seenIds.add(id);
+      out.push({ id, name: cleanName });
+    }
     return out;
+  }
+
+  function getRosterById(id) {
+    if (!id) return null;
+    return playerRoster.find(p => p.id === id) || null;
+  }
+
+  function getRosterByName(name) {
+    const lower = String(name || '').trim().toLowerCase();
+    if (!lower) return null;
+    return playerRoster.find(p => p.name.toLowerCase() === lower) || null;
   }
 
   function sanitizeAliases(obj) {
@@ -146,20 +267,56 @@
     return nameAliases[clean.toLowerCase()] || clean;
   }
 
-  function ensureRosterCoversBoard() {
-    const seen = new Set(playerRoster.map(n => n.toLowerCase()));
-    let added = false;
-    for (const sess of sessions) {
-      for (const n of sess.state.names) {
-        const clean = String(n || '').trim();
-        if (clean && !seen.has(clean.toLowerCase())) {
-          seen.add(clean.toLowerCase());
-          playerRoster.push(clean);
-          added = true;
-        }
-      }
+  function ensureStatePlayerIds(s) {
+    if (!s || !Array.isArray(s.names)) return false;
+    let changed = false;
+    if (!Array.isArray(s.playerIds) || s.playerIds.length !== s.names.length) {
+      s.playerIds = s.names.map((_, j) => (Array.isArray(s.playerIds) && s.playerIds[j]) ? String(s.playerIds[j]) : '');
+      changed = true;
     }
-    if (added) saveRosterOnly();
+    const deletedIdSet = new Set(deletedPlayers.map(d => d.id));
+    for (let j = 0; j < s.names.length; j++) {
+      const rawName = String(s.names[j] || '').trim() || ('Player ' + (j + 1));
+      const rawId = String(s.playerIds[j] || '').trim();
+      let rp = rawId ? getRosterById(rawId) : null;
+
+      if (rp) {
+        if (s.names[j] !== rp.name) {
+          s.names[j] = rp.name;
+          changed = true;
+        }
+        continue;
+      }
+
+      const canon = resolveCanonicalName(rawName);
+      rp = getRosterByName(rawName) || getRosterByName(canon);
+      if (rp) {
+        s.playerIds[j] = rp.id;
+        s.names[j] = rp.name;
+        changed = true;
+        continue;
+      }
+
+      let newId = rawId && !deletedIdSet.has(rawId) ? rawId : makeLegacyPlayerId(rawName);
+      if (deletedIdSet.has(newId) || getRosterById(newId)) {
+        newId = makeNewPlayerId();
+      }
+      const created = { id: newId, name: rawName.slice(0, 30) };
+      playerRoster.push(created);
+      s.playerIds[j] = created.id;
+      s.names[j] = created.name;
+      changed = true;
+    }
+    return changed;
+  }
+
+  function ensureRosterCoversBoard() {
+    let changed = false;
+    for (const sess of sessions) {
+      if (ensureStatePlayerIds(sess.state)) changed = true;
+    }
+    if (changed) saveRosterOnly();
+    return changed;
   }
 
   function saveRosterOnly() {
@@ -169,6 +326,140 @@
     } catch (e) {}
     idbSet(ROSTER_KEY, playerRoster);
     idbSet(ALIASES_KEY, nameAliases);
+  }
+
+  function saveDeletedPlayers() {
+    deletedPlayers = deletedPlayers.slice(-500);
+    try { localStorage.setItem(DELETED_PLAYERS_KEY, JSON.stringify(deletedPlayers)); } catch (e) {}
+    idbSet(DELETED_PLAYERS_KEY, deletedPlayers);
+  }
+
+  function mergeDeletedSessionIds(remoteArr) {
+    if (!Array.isArray(remoteArr) || !remoteArr.length) return false;
+    const set = new Set(deletedSessionIds);
+    let changed = false;
+    for (const raw of remoteArr) {
+      const id = String(raw || '').trim();
+      if (id && !set.has(id)) {
+        set.add(id);
+        changed = true;
+      }
+    }
+    if (changed) {
+      deletedSessionIds = Array.from(set).slice(-300);
+      saveDeletedSessionIds();
+    }
+    return changed;
+  }
+
+  function saveDeletedSessionIds() {
+    deletedSessionIds = deletedSessionIds.slice(-300);
+    try { localStorage.setItem(DELETED_SESSIONS_KEY, JSON.stringify(deletedSessionIds)); } catch (e) {}
+    idbSet(DELETED_SESSIONS_KEY, deletedSessionIds);
+  }
+
+  function saveActiveSessionLocal() {
+    hasLocalActiveSession = true;
+    const activeSess = getActiveSession();
+    const sessionsPayload = { activeSessionId, sessions: serializeSessionsWithMeta() };
+    try {
+      localStorage.setItem(ACTIVE_SESSION_KEY, activeSessionId);
+      localStorage.setItem(SESSIONS_KEY, JSON.stringify(sessionsPayload));
+      localStorage.setItem(STATE_KEY, JSON.stringify(activeSess.state));
+    } catch (e) {}
+    idbSet(ACTIVE_SESSION_KEY, activeSessionId);
+    idbSet(SESSIONS_KEY, sessionsPayload);
+    idbSet(STATE_KEY, activeSess.state);
+    syncHashFallback();
+  }
+
+  function stripDeletedPlayersFromMatch(match) {
+    if (!match || !Array.isArray(match.players)) return { match, removed: false, empty: true };
+    if (!deletedPlayers.length) return { match, removed: false, empty: match.players.length === 0 };
+    const deletedById = new Map(deletedPlayers.map(d => [d.id, d]));
+    const matchMs = new Date(match.date).getTime() || 0;
+    let removed = false;
+    const nextPlayers = match.players.filter(p => {
+      if (p.playerId && deletedById.has(p.playerId)) {
+        removed = true;
+        return false;
+      }
+      if (!p.playerId) {
+        const rawLower = String(p.name || '').trim().toLowerCase();
+        const canonLower = resolveCanonicalName(p.name).toLowerCase();
+        const isDelLegacy = deletedPlayers.some(
+          d => (d.nameLower === rawLower || d.nameLower === canonLower) && (!d.deletedAt || matchMs <= d.deletedAt)
+        );
+        if (isDelLegacy && !getRosterByName(p.name) && !getRosterByName(canonLower)) {
+          removed = true;
+          return false;
+        }
+      }
+      return true;
+    });
+    if (!removed) return { match, removed: false, empty: nextPlayers.length === 0 };
+    return {
+      match: { ...match, players: nextPlayers },
+      removed: true,
+      empty: nextPlayers.length === 0
+    };
+  }
+
+  function purgeDeletedPlayersFromHistory() {
+    if (!deletedPlayers.length || !localHistory.length) {
+      return { changed: false, updatedMatches: [], deletedMatchIds: [] };
+    }
+    const nextHistory = [];
+    const updatedMatches = [];
+    const deletedMatchIds = [];
+    let changed = false;
+    for (const m of localHistory) {
+      const res = stripDeletedPlayersFromMatch(m);
+      if (res.removed) changed = true;
+      if (res.empty) {
+        deletedMatchIds.push(m.id);
+        if (!deletedIds.includes(m.id)) deletedIds.push(m.id);
+      } else {
+        nextHistory.push(res.match);
+        if (res.removed) updatedMatches.push(res.match);
+      }
+    }
+    if (changed) {
+      localHistory = nextHistory;
+      if (deletedMatchIds.length) saveDeletedIds();
+      saveHistory(true);
+    }
+    return { changed, updatedMatches, deletedMatchIds };
+  }
+
+  function backfillMatchPlayerIds() {
+    if (!localHistory.length || !playerRoster.length) {
+      return { changed: false, modifiedMatches: [] };
+    }
+    const modifiedMatches = [];
+    let changed = false;
+    localHistory = localHistory.map(match => {
+      let matchChanged = false;
+      const nextPlayers = match.players.map(p => {
+        if (p.playerId) return p;
+        const canon = resolveCanonicalName(p.name);
+        const rp = getRosterByName(p.name) || getRosterByName(canon);
+        if (!rp) return p;
+        matchChanged = true;
+        return { ...p, playerId: rp.id, name: rp.name };
+      });
+      if (matchChanged) {
+        changed = true;
+        const updated = { ...match, players: nextPlayers };
+        modifiedMatches.push(updated);
+        return updated;
+      }
+      return match;
+    });
+    if (changed) {
+      saveHistory(true);
+    }
+    return { changed, modifiedMatches };
   }
 
   function applyRemoteClearTs(remoteClearTs) {
@@ -182,29 +473,109 @@
     }
   }
 
-  function applySessionsPayload(p) {
-    const metaHolder = p.sessions.find(item => Array.isArray(item?.roster) || (item?.aliases && typeof item.aliases === 'object') || Number(item?.clearTs) > 0);
+  function applySessionsPayload(p, opts) {
+    const isRemote = Boolean(opts && opts.isRemote);
+    const isRemoteNewer = Boolean(opts && opts.isRemoteNewer);
+    const metaHolder = p.sessions.find(item =>
+      Array.isArray(item?.rosterPlayers) ||
+      Array.isArray(item?.roster) ||
+      (item?.aliases && typeof item.aliases === 'object') ||
+      Array.isArray(item?.deletedPlayers) ||
+      Array.isArray(item?.deletedSessionIds) ||
+      Number(item?.clearTs) > 0
+    );
+    let changed = false;
+    let needsPushBack = false;
+
     if (metaHolder?.clearTs) applyRemoteClearTs(metaHolder.clearTs);
-    if (metaHolder?.aliases && typeof metaHolder.aliases === 'object') {
-      nameAliases = sanitizeAliases(metaHolder.aliases);
+    if (Array.isArray(metaHolder?.deletedPlayers) && mergeDeletedPlayers(metaHolder.deletedPlayers)) {
+      changed = true;
     }
-    if (Array.isArray(metaHolder?.roster) && metaHolder.roster.length) {
-      const cleaned = sanitizeRoster(metaHolder.roster);
-      if (cleaned.length) {
-        playerRoster = cleaned;
-        saveRosterOnly();
+    if (Array.isArray(metaHolder?.deletedSessionIds) && mergeDeletedSessionIds(metaHolder.deletedSessionIds)) {
+      changed = true;
+    }
+
+    if (!isRemote || isRemoteNewer) {
+      if (metaHolder?.aliases && typeof metaHolder.aliases === 'object') {
+        nameAliases = sanitizeAliases(metaHolder.aliases);
+      }
+      const rawRoster = (Array.isArray(metaHolder?.rosterPlayers) && metaHolder.rosterPlayers.length)
+        ? metaHolder.rosterPlayers
+        : metaHolder?.roster;
+      if (Array.isArray(rawRoster) && rawRoster.length) {
+        const cleaned = sanitizeRoster(rawRoster);
+        if (cleaned.length) {
+          if (JSON.stringify(cleaned) !== JSON.stringify(playerRoster)) changed = true;
+          playerRoster = cleaned;
+          saveRosterOnly();
+        }
       }
     }
-    sessions = p.sessions.map((item, idx) => ({
+
+    const incomingSessions = p.sessions.map((item, idx) => ({
       id: String(item.id),
       title: String(item.title || ('Game ' + (idx + 1))),
       updatedAt: item.updatedAt || new Date().toISOString(),
       state: item.state
     }));
-    const found = sessions.find(s => s.id === p.activeSessionId) || sessions[0];
+
+    if (isRemote) {
+      const delSessSet = new Set(deletedSessionIds);
+      const localMap = new Map(sessions.filter(s => !delSessSet.has(s.id)).map(s => [s.id, s]));
+      const remoteIds = new Set();
+
+      for (const rs of incomingSessions) {
+        if (delSessSet.has(rs.id)) {
+          needsPushBack = true;
+          continue;
+        }
+        remoteIds.add(rs.id);
+        const ls = localMap.get(rs.id);
+        if (!ls) {
+          localMap.set(rs.id, rs);
+          changed = true;
+        } else {
+          const rMs = Date.parse(rs.updatedAt) || 0;
+          const lMs = Date.parse(ls.updatedAt) || 0;
+          if (rMs > lMs) {
+            localMap.set(rs.id, rs);
+            changed = true;
+          } else if (lMs > rMs) {
+            needsPushBack = true;
+          }
+        }
+      }
+
+      for (const ls of localMap.values()) {
+        if (!remoteIds.has(ls.id)) {
+          needsPushBack = true;
+        }
+      }
+
+      const mergedList = Array.from(localMap.values());
+      if (mergedList.length > 0) {
+        if (sessions.length !== mergedList.length) changed = true;
+        sessions = mergedList;
+      } else if (incomingSessions.length > 0) {
+        sessions = [incomingSessions[0]];
+        changed = true;
+      }
+    } else {
+      const delSessSet = new Set(deletedSessionIds);
+      const filtered = incomingSessions.filter(s => !delSessSet.has(s.id));
+      sessions = filtered.length ? filtered : incomingSessions;
+      changed = true;
+    }
+
+    const preferredId = isRemote || hasLocalActiveSession ? activeSessionId : (p.activeSessionId || activeSessionId);
+    const found = sessions.find(s => s.id === preferredId) || sessions.find(s => s.id === p.activeSessionId) || sessions[0];
+    if (activeSessionId !== found.id) changed = true;
     activeSessionId = found.id;
     state = found.state;
-    ensureRosterCoversBoard();
+    if (ensureRosterCoversBoard()) changed = true;
+    purgeDeletedPlayersFromHistory();
+    backfillMatchPlayerIds();
+    return { changed, needsPushBack };
   }
 
   function getActiveSession() {
@@ -225,22 +596,24 @@
     state = target.state;
     undoStack = [];
     r = 0; c = 0; active = false; fresh = true;
-    saveState();
+    saveActiveSessionLocal();
     render();
   }
 
-  function createNewSession(customNames) {
+  function createNewSession(customTitle, customNames, customPlayerIds) {
     getActiveSession();
     const nextNum = sessions.length + 1;
+    const cleanTitle = String(customTitle || '').trim().slice(0, 30) || ('Meja ' + nextNum);
     const newId = 'game-' + Date.now() + '-' + Math.random().toString(36).slice(2, 5);
     const newSess = {
       id: newId,
-      title: 'Game ' + nextNum,
+      title: cleanTitle,
       updatedAt: new Date().toISOString(),
-      state: makeEmptyState(customNames || state.names)
+      state: makeEmptyState(customNames || state.names, customPlayerIds || state.playerIds)
     };
     sessions.push(newSess);
     activeSessionId = newSess.id;
+    hasLocalActiveSession = true;
     state = newSess.state;
     undoStack = [];
     r = 0; c = 0; active = false; fresh = true;
@@ -258,6 +631,7 @@
         activeSessionId: activeSess.id,
         playerRoster,
         nameAliases,
+        deletedPlayers,
         localHistory
       });
       const encoded = toBase64(payload);
@@ -313,6 +687,34 @@
   }
 
   try {
+    const ds = JSON.parse(localStorage.getItem(DELETED_SESSIONS_KEY));
+    if (Array.isArray(ds)) deletedSessionIds = ds.map(String);
+  } catch (e) {}
+
+  try {
+    const savedActiveId = localStorage.getItem(ACTIVE_SESSION_KEY);
+    if (savedActiveId) {
+      activeSessionId = savedActiveId;
+      hasLocalActiveSession = true;
+    }
+  } catch (e) {}
+
+  try {
+    const dp = sanitizeDeletedPlayers(JSON.parse(localStorage.getItem(DELETED_PLAYERS_KEY)));
+    if (dp.length) deletedPlayers = dp;
+  } catch (e) {}
+
+  try {
+    const sm = JSON.parse(localStorage.getItem(SYNC_META_KEY));
+    if (sm && typeof sm === 'object') {
+      sessionsUpdatedAt = Number(sm.sessionsUpdatedAt) || 0;
+      clearTs = Math.max(clearTs, Number(sm.clearTs) || 0);
+      if (Array.isArray(sm.deletedPlayers)) mergeDeletedPlayers(sm.deletedPlayers);
+      if (Array.isArray(sm.deletedSessionIds)) mergeDeletedSessionIds(sm.deletedSessionIds);
+    }
+  } catch (e) {}
+
+  try {
     const rr = sanitizeRoster(JSON.parse(localStorage.getItem(ROSTER_KEY)));
     if (rr.length) {
       playerRoster = rr;
@@ -357,14 +759,6 @@
   } catch (e) {}
 
   try {
-    const sm = JSON.parse(localStorage.getItem(SYNC_META_KEY));
-    if (sm && typeof sm === 'object') {
-      sessionsUpdatedAt = Number(sm.sessionsUpdatedAt) || 0;
-      clearTs = Number(sm.clearTs) || 0;
-    }
-  } catch (e) {}
-
-  try {
     const sPref = localStorage.getItem(SOUND_KEY);
     if (sPref === '0') autoSound = false;
   } catch (e) {}
@@ -377,6 +771,9 @@
   try {
     if (location.hash && location.hash.startsWith('#d=')) {
       const parsed = JSON.parse(fromBase64(location.hash.slice(3)));
+      if (Array.isArray(parsed?.deletedPlayers)) {
+        mergeDeletedPlayers(parsed.deletedPlayers);
+      }
       if (!hasLocalBoard) {
         if (isValidSessionsPayload(parsed)) {
           applySessionsPayload(parsed);
@@ -403,9 +800,11 @@
   } catch (e) {}
 
   ensureRosterCoversBoard();
+  purgeDeletedPlayersFromHistory();
+  backfillMatchPlayerIds();
 
   function saveSyncMeta() {
-    const meta = { sessionsUpdatedAt, clearTs };
+    const meta = { sessionsUpdatedAt, clearTs, deletedPlayers, deletedSessionIds };
     try { localStorage.setItem(SYNC_META_KEY, JSON.stringify(meta)); } catch (e) {}
     idbSet(SYNC_META_KEY, meta);
   }
@@ -419,7 +818,15 @@
   function serializeSessionsWithMeta() {
     return sessions.map((s, idx) =>
       idx === 0
-        ? { ...s, roster: playerRoster, aliases: nameAliases, clearTs }
+        ? {
+            ...s,
+            roster: playerRoster.map(p => p.name),
+            rosterPlayers: playerRoster,
+            aliases: nameAliases,
+            clearTs,
+            deletedPlayers,
+            deletedSessionIds
+          }
         : { id: s.id, title: s.title, updatedAt: s.updatedAt, state: s.state }
     );
   }
@@ -433,15 +840,19 @@
     }
     ensureRosterCoversBoard();
     const activeSess = getActiveSession();
-    activeSess.updatedAt = new Date().toISOString();
+    if (!isApplyingRemote) {
+      activeSess.updatedAt = new Date().toISOString();
+    }
     const sessionsWithRoster = serializeSessionsWithMeta();
     const sessionsPayload = { activeSessionId, sessions: sessionsWithRoster };
     try {
+      localStorage.setItem(ACTIVE_SESSION_KEY, activeSessionId);
       localStorage.setItem(SESSIONS_KEY, JSON.stringify(sessionsPayload));
       localStorage.setItem(STATE_KEY, JSON.stringify(state));
       localStorage.setItem(ROSTER_KEY, JSON.stringify(playerRoster));
       localStorage.setItem(ALIASES_KEY, JSON.stringify(nameAliases));
     } catch (e) {}
+    idbSet(ACTIVE_SESSION_KEY, activeSessionId);
     idbSet(SESSIONS_KEY, sessionsPayload);
     idbSet(STATE_KEY, state);
     idbSet(ROSTER_KEY, playerRoster);
@@ -479,15 +890,22 @@
     const recentlyEdited = Date.now() - lastLocalEditAt < 1800;
     if (
       recentlyEdited ||
-      remoteTs <= sessionsUpdatedAt ||
       !isValidSessionsPayload({ sessions: row.sessions, activeSessionId: row.active_session_id })
     ) {
       return false;
     }
+    const isRemoteNewer = remoteTs > sessionsUpdatedAt;
+    let mergeRes = { changed: false, needsPushBack: false };
     isApplyingRemote = true;
     try {
-      applySessionsPayload({ sessions: row.sessions, activeSessionId: row.active_session_id });
-      sessionsUpdatedAt = remoteTs;
+      mergeRes = applySessionsPayload(
+        { sessions: row.sessions, activeSessionId: row.active_session_id },
+        { isRemote: true, isRemoteNewer }
+      );
+      if (!mergeRes.changed && !isRemoteNewer) {
+        return false;
+      }
+      if (isRemoteNewer) sessionsUpdatedAt = remoteTs;
       hasLocalBoard = true;
       saveSyncMeta();
       saveState(true);
@@ -495,6 +913,11 @@
       c = Math.min(c, state.names.length - 1);
     } finally {
       isApplyingRemote = false;
+    }
+    if (mergeRes.needsPushBack) {
+      sessionsUpdatedAt = Math.max(Date.now(), sessionsUpdatedAt + 1);
+      saveSyncMeta();
+      scheduleCloudPush();
     }
     render();
     if (!$('historyModal').hidden) renderHistoryModal();
@@ -521,12 +944,34 @@
         updateCloudMenuLabel();
       }
 
+      let remoteRoomUpgraded = false;
       if (res.room) {
         const roomSessions = Array.isArray(res.room.sessions) ? res.room.sessions : [];
         const clearHolder = roomSessions.find(item => Number(item?.clearTs) > 0);
         if (clearHolder) applyRemoteClearTs(clearHolder.clearTs);
+        const delHolder = roomSessions.find(item => Array.isArray(item?.deletedPlayers));
+        if (delHolder && mergeDeletedPlayers(delHolder.deletedPlayers)) {
+          purgeDeletedPlayersFromHistory();
+        }
+        const rosterHolder = roomSessions.find(item => Array.isArray(item?.roster) || Array.isArray(item?.rosterPlayers));
+        const hasLegacyOrCorruptRoster = Boolean(
+          rosterHolder && (
+            !Array.isArray(rosterHolder.rosterPlayers) ||
+            (Array.isArray(rosterHolder.roster) && rosterHolder.roster.some(x => typeof x !== 'string' || isInvalidRosterName(x))) ||
+            (Array.isArray(rosterHolder.rosterPlayers) && rosterHolder.rosterPlayers.some(x => isInvalidRosterName(x?.name)))
+          )
+        );
+        const hasMissingStateIds = roomSessions.some(item => !Array.isArray(item?.state?.playerIds));
         const applied = applySupabaseRoom(res.room);
-        if (!applied && isInitial && (Number(res.room.sessions_updated_at) || 0) < sessionsUpdatedAt) {
+        const remoteTs = Number(res.room.sessions_updated_at) || 0;
+        if (isInitial && (hasLegacyOrCorruptRoster || hasMissingStateIds) && (applied || remoteTs <= sessionsUpdatedAt)) {
+          remoteRoomUpgraded = true;
+        }
+        if (!applied && isInitial && remoteTs < sessionsUpdatedAt) {
+          pushRoomNow();
+        } else if (remoteRoomUpgraded && isInitial) {
+          sessionsUpdatedAt = Math.max(Date.now(), sessionsUpdatedAt + 1);
+          saveSyncMeta();
           pushRoomNow();
         }
       } else if (isInitial && (hasAnyScore() || sessions.length > 1 || sessionsUpdatedAt > 0)) {
@@ -544,10 +989,21 @@
         if (!remoteIds.has(id)) missingInRemote.push(lm);
       }
       let changed = false;
+      const canOverwriteSameId = Date.now() - lastLocalEditAt >= 2000;
       for (const rm of remoteMatches) {
-        if (!localMap.has(rm.id)) {
-          localMap.set(rm.id, rm);
+        const cleanedRemote = stripDeletedPlayersFromMatch(rm);
+        if (cleanedRemote.empty) continue;
+        const existing = localMap.get(rm.id);
+        if (!existing) {
+          localMap.set(rm.id, cleanedRemote.match);
           changed = true;
+        } else if (canOverwriteSameId && JSON.stringify(existing.players) !== JSON.stringify(cleanedRemote.match.players)) {
+          const remoteHasIds = cleanedRemote.match.players.some(p => Boolean(p.playerId));
+          const localHasIds = existing.players.some(p => Boolean(p.playerId));
+          if (remoteHasIds || !localHasIds || cleanedRemote.match.players.length < existing.players.length) {
+            localMap.set(rm.id, cleanedRemote.match);
+            changed = true;
+          }
         }
       }
       const nextHistory = Array.from(localMap.values()).sort(
@@ -557,10 +1013,22 @@
         localHistory = nextHistory;
         hasLocalHistory = true;
         saveHistory(true);
+      }
+      const purgeRes = purgeDeletedPlayersFromHistory();
+      const backfillRes = backfillMatchPlayerIds();
+      if (changed || purgeRes.changed || backfillRes.changed) {
         if (!$('historyModal').hidden) renderHistoryModal();
       }
-      if (isInitial && missingInRemote.length > 0) {
-        SB.upsertMatches(missingInRemote);
+      if (isInitial) {
+        const toUpsertMap = new Map();
+        missingInRemote.forEach(m => toUpsertMap.set(m.id, m));
+        purgeRes.updatedMatches.forEach(m => toUpsertMap.set(m.id, m));
+        backfillRes.modifiedMatches.forEach(m => toUpsertMap.set(m.id, m));
+        const toUpsert = Array.from(toUpsertMap.values());
+        if (toUpsert.length > 0) SB.upsertMatches(toUpsert);
+        if (purgeRes.deletedMatchIds.length > 0) {
+          purgeRes.deletedMatchIds.forEach(id => SB.deleteMatch(id));
+        }
       }
       return true;
     });
@@ -577,9 +1045,17 @@
       },
       onMatchUpsert: mapped => {
         if (deletedIds.includes(mapped.id)) return;
+        const stripped = stripDeletedPlayersFromMatch(mapped);
+        if (stripped.empty) {
+          localHistory = localHistory.filter(m => m.id !== mapped.id);
+          saveHistory(true);
+          if (!$('historyModal').hidden) renderHistoryModal();
+          return;
+        }
         const idx = localHistory.findIndex(m => m.id === mapped.id);
-        if (idx === -1) localHistory.unshift(mapped);
-        else localHistory[idx] = mapped;
+        if (idx === -1) localHistory.unshift(stripped.match);
+        else localHistory[idx] = stripped.match;
+        backfillMatchPlayerIds();
         localHistory.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
         saveHistory(true);
         if (!$('historyModal').hidden) renderHistoryModal();
@@ -615,12 +1091,31 @@
       idbGet(ROSTER_KEY),
       idbGet(ALIASES_KEY),
       idbGet(SESSIONS_KEY),
+      idbGet(ACTIVE_SESSION_KEY),
       idbGet(STATE_KEY),
       idbGet(HISTORY_KEY),
       idbGet(DELETED_KEY),
+      idbGet(DELETED_PLAYERS_KEY),
+      idbGet(DELETED_SESSIONS_KEY),
       idbGet(SYNC_META_KEY)
-    ]).then(([idbRoster, idbAliases, idbSessions, idbState, idbHistory, idbDeleted, idbMeta]) => {
+    ]).then(([idbRoster, idbAliases, idbSessions, idbActiveSession, idbState, idbHistory, idbDeleted, idbDeletedPlayers, idbDeletedSessions, idbMeta]) => {
       let changed = false;
+      if (!hasLocalActiveSession && typeof idbActiveSession === 'string' && idbActiveSession) {
+        activeSessionId = idbActiveSession;
+        hasLocalActiveSession = true;
+      }
+      if (Array.isArray(idbDeletedSessions) && mergeDeletedSessionIds(idbDeletedSessions)) {
+        changed = true;
+      }
+      if (idbMeta && Array.isArray(idbMeta.deletedSessionIds) && mergeDeletedSessionIds(idbMeta.deletedSessionIds)) {
+        changed = true;
+      }
+      if (Array.isArray(idbDeletedPlayers) && mergeDeletedPlayers(idbDeletedPlayers)) {
+        changed = true;
+      }
+      if (idbMeta && Array.isArray(idbMeta.deletedPlayers) && mergeDeletedPlayers(idbMeta.deletedPlayers)) {
+        changed = true;
+      }
       if (!hasLocalAliases && !userEditedState && idbAliases && typeof idbAliases === 'object') {
         nameAliases = sanitizeAliases(idbAliases);
         hasLocalAliases = true;
@@ -659,8 +1154,12 @@
         changed = true;
       }
       if (changed) {
+        ensureRosterCoversBoard();
+        purgeDeletedPlayersFromHistory();
+        backfillMatchPlayerIds();
         render();
         if (!$('historyModal').hidden) renderHistoryModal();
+        if (!$('rosterModal').hidden) renderRosterModal();
         if (!$('sessionsModal').hidden) renderSessionsModal();
       }
       initCloudSync();
@@ -811,15 +1310,21 @@
 
   function recordCurrentGame() {
     if (!hasAnyScore()) return false;
+    ensureRosterCoversBoard();
     const totals = getTotals();
     const hi = Math.max(...totals);
     const lo = Math.min(...totals);
-    const players = state.names.map((name, j) => ({
-      name: name.trim() || ('Player ' + (j + 1)),
-      total: totals[j],
-      lost: hi !== lo && totals[j] === hi,
-      won: hi !== lo && totals[j] === lo
-    }));
+    const players = state.names.map((name, j) => {
+      const pid = Array.isArray(state.playerIds) && state.playerIds[j] ? state.playerIds[j] : '';
+      const rp = (pid && getRosterById(pid)) || getRosterByName(name);
+      return {
+        playerId: rp ? rp.id : (pid || undefined),
+        name: (rp ? rp.name : name.trim()) || ('Player ' + (j + 1)),
+        total: totals[j],
+        lost: hi !== lo && totals[j] === hi,
+        won: hi !== lo && totals[j] === lo
+      };
+    });
     const newMatch = {
       id: 'm-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6),
       date: new Date().toISOString(),
@@ -847,16 +1352,50 @@
   }
 
   function computeLeaderboard(matches) {
+    const rosterById = new Map(playerRoster.map(p => [p.id, p]));
+    const rosterByName = new Map(playerRoster.map(p => [p.name.toLowerCase(), p]));
+    const deletedById = new Set(deletedPlayers.map(d => d.id));
     const map = new Map();
+
     for (const match of matches) {
+      const matchMs = new Date(match.date).getTime() || 0;
       for (const p of match.players) {
-        const cleanName = resolveCanonicalName(p.name);
-        const key = cleanName.toLowerCase();
+        let key = '';
+        let displayName = '';
+
+        if (p.playerId) {
+          if (deletedById.has(p.playerId)) continue;
+          const rp = rosterById.get(p.playerId);
+          if (rp) {
+            key = 'id:' + rp.id;
+            displayName = rp.name;
+          } else {
+            key = 'id:' + p.playerId;
+            displayName = String(p.name || 'Player').trim() || 'Player';
+          }
+        } else {
+          const canon = resolveCanonicalName(p.name);
+          const rawLower = String(p.name || '').trim().toLowerCase();
+          const canonLower = canon.toLowerCase();
+          const rp = rosterByName.get(rawLower) || rosterByName.get(canonLower);
+          if (rp) {
+            key = 'id:' + rp.id;
+            displayName = rp.name;
+          } else {
+            const isDeletedLegacy = deletedPlayers.some(
+              d => (d.nameLower === rawLower || d.nameLower === canonLower) && (!d.deletedAt || matchMs <= d.deletedAt)
+            );
+            if (isDeletedLegacy) continue;
+            key = 'legacy:' + canonLower;
+            displayName = canon;
+          }
+        }
+
         if (!map.has(key)) {
-          map.set(key, { name: cleanName, losses: 0, games: 0, totalScore: 0 });
+          map.set(key, { name: displayName, losses: 0, games: 0, totalScore: 0 });
         }
         const entry = map.get(key);
-        entry.name = cleanName;
+        entry.name = displayName;
         entry.games += 1;
         entry.totalScore += Number(p.total) || 0;
         if (p.lost) entry.losses += 1;
@@ -892,9 +1431,7 @@
     addSlotBtn.className = 'session-btn on';
     addSlotBtn.innerHTML = '<i class="fa-solid fa-plus"></i> Game Baru';
     addSlotBtn.onclick = () => {
-      const created = createNewSession();
-      closeSessionsModal();
-      showToast(`${created.title} dibuka (game sebelumnya tetap aman)`);
+      openNewTableModal();
     };
 
     liveBtns.append(addSlotBtn);
@@ -939,6 +1476,10 @@
         delSessBtn.innerHTML = '<i class="fa-solid fa-xmark"></i>';
         delSessBtn.setAttribute('aria-label', 'Hapus ' + sess.title);
         delSessBtn.onclick = () => {
+          if (!deletedSessionIds.includes(sess.id)) {
+            deletedSessionIds.push(sess.id);
+            saveDeletedSessionIds();
+          }
           sessions = sessions.filter(s => s.id !== sess.id);
           if (activeSessionId === sess.id) {
             activeSessionId = sessions[0].id;
@@ -988,6 +1529,23 @@
 
   function closeSessionsModal() {
     $('sessionsModal').hidden = true;
+  }
+
+  function openNewTableModal() {
+    const modal = $('newTableModal');
+    const input = $('newTableName');
+    if (!modal || !input) return;
+    input.value = 'Meja ' + (sessions.length + 1);
+    modal.hidden = false;
+    setTimeout(() => {
+      input.focus();
+      input.select();
+    }, 0);
+  }
+
+  function closeNewTableModal() {
+    const modal = $('newTableModal');
+    if (modal) modal.hidden = true;
   }
 
   function filterMatchesByPeriod(matches, period) {
@@ -1116,13 +1674,21 @@
     confirmClear = false;
   }
 
-  function isPlayerUsedInAnySession(name) {
-    const target = name.toLowerCase();
-    return sessions.some(s => s.state.names.some(n => n.trim().toLowerCase() === target));
+  function isPlayerUsedInAnySession(player) {
+    const targetId = typeof player === 'object' ? player.id : '';
+    const targetName = (typeof player === 'object' ? player.name : String(player || '')).trim().toLowerCase();
+    return sessions.some(s => {
+      if (targetId && Array.isArray(s.state.playerIds) && s.state.playerIds.includes(targetId)) {
+        return true;
+      }
+      return s.state.names.some(n => n.trim().toLowerCase() === targetName);
+    });
   }
 
-  function renamePlayer(oldName, newNameRaw) {
-    const oldClean = String(oldName || '').trim();
+  function renamePlayer(playerId, newNameRaw) {
+    const target = getRosterById(playerId);
+    if (!target) return false;
+    const oldClean = target.name;
     const newClean = String(newNameRaw || '').trim().slice(0, 30);
     if (!newClean) {
       showToast('Nama pemain tidak boleh kosong');
@@ -1136,52 +1702,157 @@
       return true;
     }
 
-    const conflict = playerRoster.some(p => p.toLowerCase() === newLower && p.toLowerCase() !== oldLower);
+    const conflict = playerRoster.some(p => p.id !== playerId && p.name.toLowerCase() === newLower);
     if (conflict) {
       showToast(`Nama "${newClean}" sudah ada di daftar!`);
       return false;
     }
 
-    playerRoster = playerRoster.map(p => (p.toLowerCase() === oldLower ? newClean : p));
+    backfillMatchPlayerIds();
+
+    target.name = newClean;
+    const nowIso = new Date().toISOString();
     sessions.forEach(s => {
-      s.state.names = s.state.names.map(n => (n.trim().toLowerCase() === oldLower ? newClean : n));
+      ensureStatePlayerIds(s.state);
+      let sessTouched = false;
+      s.state.names = s.state.names.map((n, idx) => {
+        if (s.state.playerIds[idx] === playerId && n !== newClean) {
+          sessTouched = true;
+          return newClean;
+        }
+        return n;
+      });
+      if (sessTouched) s.updatedAt = nowIso;
     });
 
     for (const k of Object.keys(nameAliases)) {
-      if (String(nameAliases[k]).toLowerCase() === oldLower) {
-        if (k === newLower) delete nameAliases[k];
-        else nameAliases[k] = newClean;
+      if (k === oldLower || k === newLower || String(nameAliases[k]).toLowerCase() === oldLower) {
+        delete nameAliases[k];
       }
     }
-    if (oldLower !== newLower) {
-      nameAliases[oldLower] = newClean;
-    }
-    delete nameAliases[newLower];
 
+    const updatedMatches = [];
+    localHistory = localHistory.map(match => {
+      let touched = false;
+      const nextPlayers = match.players.map(p => {
+        if (p.playerId === playerId && p.name !== newClean) {
+          touched = true;
+          return { ...p, name: newClean };
+        }
+        return p;
+      });
+      if (touched) {
+        const updated = { ...match, players: nextPlayers };
+        updatedMatches.push(updated);
+        return updated;
+      }
+      return match;
+    });
+
+    editingRosterKey = null;
+    confirmDeleteRosterId = null;
+    if (updatedMatches.length) {
+      saveHistory(true);
+      if (cloudMode === 'supabase' && SB) SB.upsertMatches(updatedMatches);
+    }
+    saveState();
+    render();
+    renderRosterModal();
+    if (!$('historyModal').hidden) renderHistoryModal();
+    if (!$('sessionsModal').hidden) renderSessionsModal();
+    showToast(`Nama "${oldClean}" diubah jadi "${newClean}"`);
+    return true;
+  }
+
+  function deletePlayer(playerId) {
+    const target = getRosterById(playerId);
+    if (!target || playerRoster.length <= 1 || isPlayerUsedInAnySession(target)) return false;
+
+    backfillMatchPlayerIds();
+
+    const targetLower = target.name.toLowerCase();
+    playerRoster = playerRoster.filter(p => p.id !== target.id);
+    deletedPlayers.push({
+      id: target.id,
+      nameLower: targetLower,
+      deletedAt: Date.now()
+    });
+    deletedPlayers = deletedPlayers.slice(-500);
+    saveDeletedPlayers();
+
+    for (const k of Object.keys(nameAliases)) {
+      if (k === targetLower || String(nameAliases[k]).toLowerCase() === targetLower) {
+        delete nameAliases[k];
+      }
+    }
+
+    const updatedMatches = [];
+    const deletedMatchIds = [];
+    const nextHistory = [];
+    for (const match of localHistory) {
+      let touched = false;
+      const remainingPlayers = match.players.filter(p => {
+        const matchById = p.playerId && p.playerId === target.id;
+        const matchLegacy = !p.playerId && resolveCanonicalName(p.name).toLowerCase() === targetLower;
+        if (matchById || matchLegacy) {
+          touched = true;
+          return false;
+        }
+        return true;
+      });
+      if (!touched) {
+        nextHistory.push(match);
+      } else if (remainingPlayers.length > 0) {
+        const updatedMatch = { ...match, players: remainingPlayers };
+        nextHistory.push(updatedMatch);
+        updatedMatches.push(updatedMatch);
+      } else {
+        deletedMatchIds.push(match.id);
+        if (!deletedIds.includes(match.id)) deletedIds.push(match.id);
+      }
+    }
+
+    localHistory = nextHistory;
+    if (deletedMatchIds.length) saveDeletedIds();
+    saveHistory(true);
+    if (cloudMode === 'supabase' && SB) {
+      if (updatedMatches.length) SB.upsertMatches(updatedMatches);
+      deletedMatchIds.forEach(id => SB.deleteMatch(id));
+    }
+
+    clearTimeout(confirmDeleteTimer);
+    confirmDeleteRosterId = null;
     editingRosterKey = null;
     saveState();
     render();
     renderRosterModal();
     if (!$('historyModal').hidden) renderHistoryModal();
-    showToast(`Nama "${oldClean}" diubah jadi "${newClean}"`);
+    showToast(`"${target.name}" & riwayat kalahnya dihapus`);
     return true;
   }
 
   function renderRosterModal() {
     const list = $('rosterList');
     list.replaceChildren();
-    playerRoster.forEach(name => {
-      const lower = name.toLowerCase();
+    ensureStatePlayerIds(state);
+    const activeBoardIds = new Set(state.playerIds || []);
+    const getRosterRank = p => {
+      if (activeBoardIds.has(p.id)) return 2;
+      if (isPlayerUsedInAnySession(p)) return 1;
+      return 0;
+    };
+    const sortedRoster = [...playerRoster].sort((a, b) => getRosterRank(b) - getRosterRank(a));
+    sortedRoster.forEach(player => {
       const item = document.createElement('div');
       item.className = 'roster-item';
 
-      if (editingRosterKey === lower) {
+      if (editingRosterKey === player.id) {
         const editInput = document.createElement('input');
         editInput.className = 'roster-edit-input';
         editInput.type = 'text';
         editInput.maxLength = 30;
-        editInput.value = name;
-        editInput.setAttribute('aria-label', 'Edit nama ' + name);
+        editInput.value = player.name;
+        editInput.setAttribute('aria-label', 'Edit nama ' + player.name);
 
         const acts = document.createElement('div');
         acts.className = 'roster-actions';
@@ -1189,7 +1860,7 @@
         const saveBtn = document.createElement('button');
         saveBtn.className = 'session-btn on';
         saveBtn.textContent = 'Simpan';
-        saveBtn.onclick = () => renamePlayer(name, editInput.value);
+        saveBtn.onclick = () => renamePlayer(player.id, editInput.value);
 
         const cancelBtn = document.createElement('button');
         cancelBtn.className = 'match-del';
@@ -1202,7 +1873,7 @@
         editInput.addEventListener('keydown', e => {
           if (e.key === 'Enter') {
             e.preventDefault();
-            renamePlayer(name, editInput.value);
+            renamePlayer(player.id, editInput.value);
           } else if (e.key === 'Escape') {
             e.stopPropagation();
             editingRosterKey = null;
@@ -1222,10 +1893,10 @@
 
       const nameEl = document.createElement('span');
       nameEl.className = 'roster-name';
-      nameEl.textContent = name;
+      nameEl.textContent = player.name;
       left.append(nameEl);
 
-      if (isPlayerUsedInAnySession(name)) {
+      if (isPlayerUsedInAnySession(player)) {
         const tag = document.createElement('span');
         tag.className = 'roster-tag';
         tag.textContent = 'Dipakai';
@@ -1239,21 +1910,33 @@
       editBtn.className = 'session-btn';
       editBtn.textContent = 'Edit';
       editBtn.onclick = () => {
-        editingRosterKey = lower;
+        confirmDeleteRosterId = null;
+        clearTimeout(confirmDeleteTimer);
+        editingRosterKey = player.id;
         renderRosterModal();
       };
       acts.append(editBtn);
 
-      if (!isPlayerUsedInAnySession(name) && playerRoster.length > 1) {
+      if (!isPlayerUsedInAnySession(player) && playerRoster.length > 1) {
+        const isConfirming = confirmDeleteRosterId === player.id;
         const delBtn = document.createElement('button');
-        delBtn.className = 'match-del';
-        delBtn.textContent = 'Hapus';
+        delBtn.className = 'match-del' + (isConfirming ? ' confirm' : '');
+        delBtn.textContent = isConfirming ? 'Yakin Hapus?' : 'Hapus';
+        delBtn.title = 'Hapus pemain beserta seluruh riwayat kalahnya';
         delBtn.onclick = () => {
-          playerRoster = playerRoster.filter(p => p.toLowerCase() !== lower);
-          saveState();
-          render();
-          renderRosterModal();
-          showToast(`"${name}" dihapus dari daftar`);
+          if (confirmDeleteRosterId !== player.id) {
+            confirmDeleteRosterId = player.id;
+            clearTimeout(confirmDeleteTimer);
+            confirmDeleteTimer = setTimeout(() => {
+              if (confirmDeleteRosterId === player.id) {
+                confirmDeleteRosterId = null;
+                if (!$('rosterModal').hidden) renderRosterModal();
+              }
+            }, 3500);
+            renderRosterModal();
+            return;
+          }
+          deletePlayer(player.id);
         };
         acts.append(delBtn);
       }
@@ -1265,25 +1948,31 @@
 
   function openRosterModal() {
     editingRosterKey = null;
+    confirmDeleteRosterId = null;
+    clearTimeout(confirmDeleteTimer);
     renderRosterModal();
     $('rosterModal').hidden = false;
   }
 
   function closeRosterModal() {
     editingRosterKey = null;
+    confirmDeleteRosterId = null;
+    clearTimeout(confirmDeleteTimer);
     $('rosterModal').hidden = true;
   }
 
   function addNextRosterPlayer() {
-    const used = new Set(state.names.map(n => n.trim().toLowerCase()));
-    const nextName = playerRoster.find(n => !used.has(n.toLowerCase()));
-    if (!nextName) {
+    ensureStatePlayerIds(state);
+    const usedIds = new Set(state.playerIds || []);
+    const nextPlayer = playerRoster.find(p => !usedIds.has(p.id));
+    if (!nextPlayer) {
       showToast('Semua pemain di daftar sudah masuk — tambah dulu di Daftar Pemain');
       openRosterModal();
       return false;
     }
     remember();
-    state.names.push(nextName);
+    state.names.push(nextPlayer.name);
+    state.playerIds.push(nextPlayer.id);
     state.rounds.forEach(row => row.push(0));
     c = state.names.length - 1;
     fresh = true;
@@ -1316,17 +2005,22 @@
     head.textContent = 'Pilih Pemain';
     picker.append(head);
 
+    ensureStatePlayerIds(state);
     const usedByOthers = new Set(
-      state.names
-        .filter((_, idx) => idx !== colIdx)
-        .map(nm => nm.trim().toLowerCase())
+      (state.playerIds || []).filter((_, idx) => idx !== colIdx)
     );
-    const currentName = (state.names[colIdx] || '').trim().toLowerCase();
+    const currentId = (state.playerIds && state.playerIds[colIdx]) || '';
 
-    playerRoster.forEach(rName => {
-      const lower = rName.toLowerCase();
-      const isCurrent = lower === currentName;
-      const isTaken = !isCurrent && usedByOthers.has(lower);
+    const getPickerRank = p => {
+      if (p.id === currentId) return 2;
+      if (usedByOthers.has(p.id)) return 1;
+      return 0;
+    };
+    const sortedPickerRoster = [...playerRoster].sort((a, b) => getPickerRank(b) - getPickerRank(a));
+
+    sortedPickerRoster.forEach(rPlayer => {
+      const isCurrent = rPlayer.id === currentId;
+      const isTaken = !isCurrent && usedByOthers.has(rPlayer.id);
 
       const opt = document.createElement('button');
       opt.type = 'button';
@@ -1337,7 +2031,7 @@
 
       const label = document.createElement('span');
       label.className = 'pick-name';
-      label.textContent = rName;
+      label.textContent = rPlayer.name;
       opt.append(label);
 
       if (isCurrent) {
@@ -1355,7 +2049,8 @@
         if (isTaken) return;
         if (!isCurrent) {
           remember();
-          state.names[colIdx] = rName;
+          state.names[colIdx] = rPlayer.name;
+          state.playerIds[colIdx] = rPlayer.id;
           saveState();
         }
         closePlayerPicker();
@@ -1389,6 +2084,9 @@
 
   function render() {
     closePlayerPicker();
+    const activeSess = getActiveSession();
+    const tableLabel = $('activeTableName');
+    if (tableLabel) tableLabel.textContent = activeSess.title;
     const b = $('board');
     b.replaceChildren();
     b.style.gridTemplateColumns = state.names.length <= 5
@@ -1528,6 +2226,7 @@
       const h = undoStack.pop();
       if (h) {
         state = JSON.parse(h.state);
+        ensureStatePlayerIds(state);
         getActiveSession().state = state;
         r = Math.min(h.r, state.rounds.length - 1);
         c = Math.min(h.c, state.names.length - 1);
@@ -1567,6 +2266,9 @@
     if (state.names.length <= 1) return;
     remember();
     state.names.pop();
+    if (Array.isArray(state.playerIds) && state.playerIds.length > state.names.length) {
+      state.playerIds.pop();
+    }
     state.rounds.forEach(row => row.pop());
     c = Math.min(c, state.names.length - 1);
     fresh = true;
@@ -1680,19 +2382,52 @@
     if (e.target === $('sessionsModal')) closeSessionsModal();
   };
 
+  if ($('activeTableBtn')) {
+    $('activeTableBtn').onclick = () => {
+      toggleMenu(false);
+      openSessionsModal();
+    };
+  }
+  if ($('closeNewTableModal')) $('closeNewTableModal').onclick = closeNewTableModal;
+  if ($('cancelNewTableBtn')) $('cancelNewTableBtn').onclick = closeNewTableModal;
+  if ($('newTableModal')) {
+    $('newTableModal').onclick = e => {
+      if (e.target === $('newTableModal')) closeNewTableModal();
+    };
+  }
+  if ($('newTableForm')) {
+    $('newTableForm').onsubmit = e => {
+      e.preventDefault();
+      const input = $('newTableName');
+      const title = String(input ? input.value : '').trim().slice(0, 30);
+      if (!title) {
+        showToast('Ketik judul meja dulu');
+        if (input) input.focus();
+        return;
+      }
+      const created = createNewSession(title);
+      closeNewTableModal();
+      closeSessionsModal();
+      showToast(`${created.title} dibuka (meja sebelumnya tetap aman)`);
+    };
+  }
+
   $('rosterForm').onsubmit = e => {
     e.preventDefault();
     const input = $('newRosterName');
-    const clean = input.value.trim();
+    const clean = input.value.trim().slice(0, 30);
     if (!clean) {
       showToast('Ketik nama pemain dulu');
       return;
     }
-    if (playerRoster.some(p => p.toLowerCase() === clean.toLowerCase())) {
+    const cleanLower = clean.toLowerCase();
+    if (playerRoster.some(p => p.name.toLowerCase() === cleanLower)) {
       showToast(`Nama "${clean}" sudah ada di daftar!`);
       return;
     }
-    playerRoster.push(clean);
+    delete nameAliases[cleanLower];
+    const newId = makeNewPlayerId();
+    playerRoster.push({ id: newId, name: clean });
     input.value = '';
     saveState();
     render();
@@ -1735,7 +2470,7 @@
   document.addEventListener('click', e => {
     if (!e.target.closest('header')) toggleMenu(false);
     if (!e.target.closest('#playerPicker,.name')) closePlayerPicker();
-    if (!e.target.closest('.cell,#keys,#micButton') && $('historyModal').hidden && $('rosterModal').hidden && $('sessionsModal').hidden && $('playerPicker').hidden) {
+    if (!e.target.closest('.cell,#keys,#micButton') && $('historyModal').hidden && $('rosterModal').hidden && $('sessionsModal').hidden && (!$('newTableModal') || $('newTableModal').hidden) && $('playerPicker').hidden) {
       active = false;
       fresh = true;
       highlight();
@@ -1746,6 +2481,10 @@
   document.addEventListener('keydown', e => {
     if (!$('playerPicker').hidden) {
       if (e.key === 'Escape') closePlayerPicker();
+      return;
+    }
+    if ($('newTableModal') && !$('newTableModal').hidden) {
+      if (e.key === 'Escape') closeNewTableModal();
       return;
     }
     if (!$('rosterModal').hidden) {

@@ -17,7 +17,10 @@
 <body>
 <header>
   <button id="menuButton" aria-expanded="false" aria-controls="menu"><i class="fa-solid fa-bars"></i> Menu</button>
-  <div class="header-title">C.211 Official ScoreKeeper</div>
+  <div class="header-center">
+    <div class="header-title">C.211 Official ScoreKeeper</div>
+    <button type="button" class="header-table" id="activeTableBtn" title="Pilih atau tambah meja"><i class="fa-solid fa-table-columns"></i> <span id="activeTableName">Game 1</span></button>
+  </div>
   <button id="soundButton" aria-label="Putar suara skor tertinggi" title="Suara skor tertinggi"><i class="fa-solid fa-volume-high"></i></button>
   <div class="menu" id="menu" hidden>
     <button data-action="roster"><i class="fa-solid fa-users"></i> Daftar Pemain</button>
@@ -72,7 +75,7 @@
       <button class="modal-close" id="closeRosterModal" aria-label="Tutup"><i class="fa-solid fa-xmark"></i></button>
     </div>
     <div class="modal-body">
-      <p class="modal-note">Nama di papan dipilih lewat dropdown dari daftar ini agar riwayat kalah terbanyak konsisten dan sinkron di semua HP.</p>
+      <p class="modal-note">Setiap pemain memiliki ID unik di database agar ganti nama tetap menyimpan riwayat kalahnya. Jika nama dihapus dari daftar, riwayat kalahnya ikut terhapus.</p>
       <form class="roster-form" id="rosterForm">
         <input class="roster-input" id="newRosterName" type="text" maxlength="30" placeholder="Tambah nama pemain..." autocomplete="off">
         <button class="btn-action primary" type="submit"><i class="fa-solid fa-plus"></i> Tambah</button>
@@ -89,6 +92,25 @@
       <button class="modal-close" id="closeSessionsModal" aria-label="Tutup"><i class="fa-solid fa-xmark"></i></button>
     </div>
     <div class="modal-body" id="sessionsBody"></div>
+  </div>
+</div>
+
+<div class="modal-backdrop" id="newTableModal" hidden>
+  <div class="modal modal-compact" role="dialog" aria-modal="true" aria-labelledby="newTableTitle">
+    <div class="modal-header">
+      <h2 id="newTableTitle"><i class="fa-solid fa-plus"></i> Judul Meja / Game Baru</h2>
+      <button class="modal-close" id="closeNewTableModal" aria-label="Tutup"><i class="fa-solid fa-xmark"></i></button>
+    </div>
+    <div class="modal-body">
+      <p class="modal-note">Beri judul meja agar tiap device tetap sinkron dan tidak tertukar saat main di beberapa meja sekaligus.</p>
+      <form class="new-table-form" id="newTableForm">
+        <input class="roster-input" id="newTableName" type="text" maxlength="30" placeholder="Contoh: Meja 2..." autocomplete="off">
+        <div class="new-table-actions">
+          <button class="btn-action" type="button" id="cancelNewTableBtn">Batal</button>
+          <button class="btn-action primary" type="submit"><i class="fa-solid fa-check"></i> Buat Meja</button>
+        </div>
+      </form>
+    </div>
   </div>
 </div>
 
