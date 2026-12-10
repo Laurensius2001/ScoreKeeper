@@ -17,8 +17,23 @@
   const SYNC_META_KEY = 'c211-scorekeeper-syncmeta-v1';
   const SOUND_KEY = 'c211-scorekeeper-sound-v1';
   const VOICE_KEY = 'c211-scorekeeper-voice-v1';
+  const THEME_KEY = 'c211-scorekeeper-theme-v1';
+  const LAYOUT_KEY = 'c211-scorekeeper-layout-v1';
   const IDB_NAME = 'c211-scorekeeper-db';
   const IDB_STORE = 'kv';
+
+  const THEMES = [
+    { id: 'default', name: 'Default', sub: 'Hitam klasik', swatch: '#1a1a1a', meta: '#000000' },
+    { id: 'casino', name: 'Kasino', sub: 'Meja hijau & emas', swatch: '#17402a', meta: '#07170e' },
+    { id: 'cyber', name: 'Neon Cyber', sub: 'Cyan tajam futuristik', swatch: '#00c8f0', meta: '#070917' },
+    { id: 'paper', name: 'Kertas Terang', sub: 'Mode terang taktil', swatch: '#f4f0e8', meta: '#fbf9f4' },
+    { id: 'sunset', name: 'Retro Arcade', sub: 'Oranye & tombol 3D', swatch: '#ff6b35', meta: '#1a0a1d' }
+  ];
+
+  const LAYOUTS = [
+    { id: 'default', name: 'Default', sub: 'Kontrol di atas papan' },
+    { id: 'bottom', name: 'Bawah Angka', sub: 'Kontrol di bawah kotak angka' }
+  ];
 
   function hashString36(str) {
     let h1 = 2166136261;
@@ -87,6 +102,8 @@
   let isApplyingRemote = false;
   let autoSound = true;
   let voiceEnabled = true;
+  let currentTheme = 'default';
+  let currentLayout = 'default';
   let r = 0, c = 0, active = false, fresh = true, undoStack = [];
   let toastTimer = null, confirmClear = false, openPickerCol = null, historyPeriod = 'all';
   let hasLocalBoard = false;
@@ -802,6 +819,16 @@
   } catch (e) {}
 
   try {
+    const tPref = localStorage.getItem(THEME_KEY);
+    if (THEMES.some(t => t.id === tPref)) currentTheme = tPref;
+  } catch (e) {}
+
+  try {
+    const lPref = localStorage.getItem(LAYOUT_KEY);
+    if (LAYOUTS.some(l => l.id === lPref)) currentLayout = lPref;
+  } catch (e) {}
+
+  try {
     if (location.hash && location.hash.startsWith('#d=')) {
       const parsed = JSON.parse(fromBase64(location.hash.slice(3)));
       if (Array.isArray(parsed?.deletedPlayers)) {
@@ -1105,7 +1132,7 @@
   }
 
   function initCloudSync() {
-    pullSupabaseSync(true).then(sbOk => {
+    return pullSupabaseSync(true).then(sbOk => {
       if (!sbOk) return;
       startSupabaseRealtime();
       clearInterval(cloudPollTimer);
@@ -1195,8 +1222,8 @@
         if (!$('rosterModal').hidden) renderRosterModal();
         if (!$('sessionsModal').hidden) renderSessionsModal();
       }
-      initCloudSync();
-    });
+      initCloudSync().finally(hideAppLoader);
+    }).catch(hideAppLoader);
   }
 
   function showToast(msg) {
@@ -2065,6 +2092,7 @@
     if (!picker || !triggerEl) return;
 
     toggleMenu(false);
+    closeDockMenus();
     openPickerCol = colIdx;
     picker.replaceChildren();
 
@@ -2383,9 +2411,150 @@
   };
 
   function toggleMenu(open) {
-    if (open) closePlayerPicker();
+    if (open) {
+      closePlayerPicker();
+      closeDockMenus();
+    }
     $('menu').hidden = !open;
     $('menuButton').setAttribute('aria-expanded', open);
+  }
+
+  function applyTheme(themeId, persist) {
+    const found = THEMES.find(t => t.id === themeId) || THEMES[0];
+    currentTheme = found.id;
+    if (document.documentElement) {
+      if (currentTheme === 'default') document.documentElement.removeAttribute('data-theme');
+      else document.documentElement.setAttribute('data-theme', currentTheme);
+    }
+    const metaTheme = document.querySelector && document.querySelector('meta[name="theme-color"]');
+    if (metaTheme && metaTheme.setAttribute) metaTheme.setAttribute('content', found.meta);
+    const lbl = $('themeBtnLabel');
+    if (lbl) lbl.textContent = found.id === 'default' ? 'Tema' : found.name;
+    if (persist) {
+      try { localStorage.setItem(THEME_KEY, currentTheme); } catch (e) {}
+      idbSet(THEME_KEY, currentTheme);
+    }
+  }
+
+  function applyLayout(layoutId, persist) {
+    const found = LAYOUTS.find(l => l.id === layoutId) || LAYOUTS[0];
+    currentLayout = found.id;
+    if (document.body) {
+      if (currentLayout === 'default') document.body.removeAttribute('data-layout');
+      else document.body.setAttribute('data-layout', currentLayout);
+    }
+    const lbl = $('layoutBtnLabel');
+    if (lbl) lbl.textContent = found.id === 'default' ? 'Layout' : 'Bawah';
+    if (persist) {
+      try { localStorage.setItem(LAYOUT_KEY, currentLayout); } catch (e) {}
+      idbSet(LAYOUT_KEY, currentLayout);
+    }
+  }
+
+  function closeDockMenus() {
+    const lm = $('layoutMenu');
+    const tm = $('themeMenu');
+    const lb = $('layoutBtn');
+    const tb = $('themeBtn');
+    if (lm) lm.hidden = true;
+    if (tm) tm.hidden = true;
+    if (lb) lb.setAttribute('aria-expanded', 'false');
+    if (tb) tb.setAttribute('aria-expanded', 'false');
+  }
+
+  function renderDockMenu(menuEl, btnEl, headText, items, activeId, onPick, isTheme) {
+    if (!menuEl || !btnEl) return;
+    const willOpen = menuEl.hidden;
+    closeDockMenus();
+    closePlayerPicker();
+    toggleMenu(false);
+    if (!willOpen) return;
+
+    menuEl.replaceChildren();
+    const head = document.createElement('div');
+    head.className = 'dock-menu-head';
+    head.textContent = headText;
+    menuEl.append(head);
+
+    items.forEach(item => {
+      const isActive = item.id === activeId;
+      const opt = document.createElement('button');
+      opt.type = 'button';
+      opt.className = 'dock-opt' + (isActive ? ' active' : '');
+      opt.setAttribute('role', 'menuitemradio');
+      opt.setAttribute('aria-checked', isActive ? 'true' : 'false');
+
+      const main = document.createElement('span');
+      main.className = 'dock-opt-main';
+
+      if (isTheme && item.swatch) {
+        const dot = document.createElement('span');
+        dot.className = 'theme-swatch';
+        dot.style.background = item.swatch;
+        main.append(dot);
+      }
+
+      const txt = document.createElement('span');
+      txt.className = 'dock-opt-text';
+      const title = document.createElement('span');
+      title.textContent = item.name;
+      const sub = document.createElement('span');
+      sub.className = 'dock-opt-sub';
+      sub.textContent = item.sub;
+      txt.append(title, sub);
+      main.append(txt);
+
+      opt.append(main);
+      if (isActive) {
+        const icon = document.createElement('i');
+        icon.className = 'fa-solid fa-check';
+        opt.append(icon);
+      }
+      opt.onclick = () => {
+        onPick(item);
+        closeDockMenus();
+      };
+      menuEl.append(opt);
+    });
+
+    menuEl.hidden = false;
+    btnEl.setAttribute('aria-expanded', 'true');
+  }
+
+  if ($('themeBtn')) {
+    $('themeBtn').onclick = e => {
+      e.stopPropagation();
+      renderDockMenu(
+        $('themeMenu'),
+        $('themeBtn'),
+        'Pilih Tema (5)',
+        THEMES,
+        currentTheme,
+        item => {
+          applyTheme(item.id, true);
+          showToast(`Tema: ${item.name}`);
+        },
+        true
+      );
+    };
+  }
+
+  if ($('layoutBtn')) {
+    $('layoutBtn').onclick = e => {
+      e.stopPropagation();
+      renderDockMenu(
+        $('layoutMenu'),
+        $('layoutBtn'),
+        'Posisi Kontrol',
+        LAYOUTS,
+        currentLayout,
+        item => {
+          applyLayout(item.id, true);
+          showToast(`Layout: ${item.name}`);
+        },
+        false
+      );
+    };
   }
 
   function triggerSound(manual) {
@@ -2609,7 +2778,8 @@
   document.addEventListener('click', e => {
     if (!e.target.closest('header')) toggleMenu(false);
     if (!e.target.closest('#playerPicker,.name')) closePlayerPicker();
-    if (!e.target.closest('.cell,#keys,#micButton') && $('historyModal').hidden && $('rosterModal').hidden && $('sessionsModal').hidden && (!$('newTableModal') || $('newTableModal').hidden) && (!$('saveResetModal') || $('saveResetModal').hidden) && $('playerPicker').hidden) {
+    if (!e.target.closest('#bottomDock')) closeDockMenus();
+    if (!e.target.closest('.cell,#keys,#micButton,#bottomDock') && $('historyModal').hidden && $('rosterModal').hidden && $('sessionsModal').hidden && (!$('newTableModal') || $('newTableModal').hidden) && (!$('saveResetModal') || $('saveResetModal').hidden) && $('playerPicker').hidden) {
       active = false;
       fresh = true;
       highlight();
@@ -2618,6 +2788,10 @@
   });
 
   document.addEventListener('keydown', e => {
+    if ((($('themeMenu') && !$('themeMenu').hidden) || ($('layoutMenu') && !$('layoutMenu').hidden)) && e.key === 'Escape') {
+      closeDockMenus();
+      return;
+    }
     if (!$('playerPicker').hidden) {
       if (e.key === 'Escape') closePlayerPicker();
       return;
@@ -2682,6 +2856,28 @@
     pullSupabaseSync(false);
   });
 
+  const appBootAt = Date.now();
+  let appLoaderDone = false;
+
+  function hideAppLoader() {
+    if (appLoaderDone) return;
+    appLoaderDone = true;
+    const loader = $('appLoader');
+    if (!loader) return;
+    const elapsed = Date.now() - appBootAt;
+    const waitMs = Math.max(0, 2200 - elapsed);
+    setTimeout(() => {
+      loader.classList.add('hide');
+      setTimeout(() => {
+        loader.hidden = true;
+      }, 340);
+    }, waitMs);
+  }
+
+  setTimeout(hideAppLoader, 3500);
+
+  applyTheme(currentTheme, false);
+  applyLayout(currentLayout, false);
   updateAutoSoundLabel();
   updateVoiceUi();
   updateCloudMenuLabel();

@@ -11,10 +11,64 @@
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
 <link rel="manifest" href="manifest.webmanifest">
 <title>C.211 Official ScoreKeeper</title>
+<style>
+  html,body{margin:0;background:#000;color:#fff}
+  #appLoader{
+    position:fixed;
+    inset:0;
+    z-index:9999;
+    background:radial-gradient(circle at 50% 42%,#15261b 0%,#060807 60%,#000 100%);
+    display:flex;
+    flex-direction:column;
+    align-items:center;
+    justify-content:center;
+    gap:16px;
+    padding:24px;
+    text-align:center;
+    font-family:Arial,sans-serif;
+    transition:opacity .32s ease,visibility .32s ease;
+  }
+  #appLoader.hide{opacity:0;visibility:hidden;pointer-events:none}
+  #appLoader[hidden]{display:none}
+  .loader-icon{
+    width:68px;
+    height:68px;
+    border-radius:18px;
+    box-shadow:0 10px 30px rgba(32,124,64,.35);
+  }
+  .loader-title{
+    font-size:18px;
+    font-weight:700;
+    letter-spacing:.02em;
+    color:#fff;
+  }
+  .loader-slogan{
+    font-size:15px;
+    font-weight:600;
+    color:#9be2b2;
+    line-height:1.45;
+    max-width:300px;
+  }
+  .loader-spinner{
+    width:26px;
+    height:26px;
+    border:3px solid rgba(255,255,255,.16);
+    border-top-color:#2ea057;
+    border-radius:50%;
+    animation:skSpin .75s linear infinite;
+  }
+  @keyframes skSpin{to{transform:rotate(360deg)}}
+</style>
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.7.2/css/all.min.css" integrity="sha512-Evv84Mr4kqVGRNSgIGL/F/aIDqQb7xQ2vcrdIwxfjThSH8CSR7PBEakCr51Ck+w+/U6swU2Im1vVX0SVk9ABhg==" crossorigin="anonymous" referrerpolicy="no-referrer">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
+<div id="appLoader" role="status" aria-live="polite">
+  <img class="loader-icon" src="icon-192.png" alt="C.211 Official ScoreKeeper">
+  <div class="loader-title">C.211 Official ScoreKeeper</div>
+  <div class="loader-spinner" aria-hidden="true"></div>
+  <div class="loader-slogan">Siapkan mental anda untuk bertarung</div>
+</div>
 <header>
   <button id="menuButton" aria-expanded="false" aria-controls="menu"><i class="fa-solid fa-bars"></i> Menu</button>
   <div class="header-center">
@@ -52,6 +106,23 @@
   <div class="keys" id="keys" aria-label="Score keypad"></div>
   <p class="hint" id="status" aria-live="polite"></p>
 </main>
+
+<div class="bottom-dock" id="bottomDock">
+  <div class="dock-group">
+    <button type="button" class="dock-btn" id="layoutBtn" aria-expanded="false" aria-controls="layoutMenu" title="Ubah posisi kontrol pemain &amp; ronde">
+      <i class="fa-solid fa-layer-group"></i>
+      <span id="layoutBtnLabel">Layout</span>
+    </button>
+    <div class="dock-menu left" id="layoutMenu" role="menu" hidden></div>
+  </div>
+  <div class="dock-group">
+    <button type="button" class="dock-btn" id="themeBtn" aria-expanded="false" aria-controls="themeMenu" title="Pilih tema tampilan">
+      <i class="fa-solid fa-palette"></i>
+      <span id="themeBtnLabel">Tema</span>
+    </button>
+    <div class="dock-menu right" id="themeMenu" role="menu" hidden></div>
+  </div>
+</div>
 
 <div class="modal-backdrop" id="historyModal" hidden>
   <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
