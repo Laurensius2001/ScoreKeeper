@@ -743,6 +743,7 @@ button:focus-visible{outline:2px solid var(--border-strong);outline-offset:-3px}
 .filter-tabs{
   display:flex;
   flex-wrap:wrap;
+  justify-content:center;
   gap:6px;
 }
 .filter-tab{
@@ -764,6 +765,44 @@ button:focus-visible{outline:2px solid var(--border-strong);outline-offset:-3px}
   display:flex;
   flex-direction:column;
   gap:8px;
+}
+#historyModal .modal{
+  width:min(540px,100%);
+}
+.leaderboard-grid{
+  display:grid;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  gap:12px;
+  align-items:start;
+}
+.leaderboard-col{
+  display:flex;
+  flex-direction:column;
+  gap:8px;
+  min-width:0;
+}
+.leaderboard-col .rank-item{
+  padding:8px 10px;
+  gap:6px;
+}
+.leaderboard-col .rank-left{
+  gap:7px;
+}
+.leaderboard-col .rank-pos{
+  width:24px;
+  height:24px;
+  font-size:11px;
+}
+.leaderboard-col .rank-name{
+  font-size:14px;
+}
+.leaderboard-col .rank-meta{
+  font-size:11px;
+}
+.leaderboard-col .loss-badge,
+.leaderboard-col .win-badge{
+  font-size:11px;
+  padding:4px 7px;
 }
 .rank-item,.match-item{
   background:var(--surface-2);
@@ -1227,6 +1266,16 @@ button:focus-visible{outline:2px solid var(--border-strong);outline-offset:-3px}
   border:1px solid rgba(255,255,255,.35);
 }
 
+@media(max-width:480px){
+  .leaderboard-grid{gap:8px}
+  .leaderboard-col .rank-item{padding:7px 7px;gap:4px}
+  .leaderboard-col .rank-left{gap:5px}
+  .leaderboard-col .rank-pos{width:20px;height:20px;font-size:10px}
+  .leaderboard-col .rank-name{font-size:13px}
+  .leaderboard-col .rank-meta{font-size:10px}
+  .leaderboard-col .loss-badge,
+  .leaderboard-col .win-badge{font-size:10px;padding:3px 6px}
+}
 @media(max-width:400px){
   header{padding:0 8px}
   #menuButton{min-width:58px}

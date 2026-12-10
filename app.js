@@ -376,6 +376,27 @@
     idbSet(DELETED_SESSIONS_KEY, deletedSessionIds);
   }
 
+  function mergeDeletedMatchIds(remoteArr) {
+    if (!Array.isArray(remoteArr) || !remoteArr.length) return false;
+    const set = new Set(deletedIds);
+    let changed = false;
+    for (const raw of remoteArr) {
+      const id = String(raw || '').trim();
+      if (id && !set.has(id)) {
+        set.add(id);
+        changed = true;
+      }
+    }
+    if (changed) {
+      deletedIds = Array.from(set).slice(-500);
+      saveDeletedIds();
+      const before = localHistory.length;
+      localHistory = localHistory.filter(m => !set.has(m.id));
+      if (localHistory.length !== before) saveHistory(true);
+    }
+    return changed;
+  }
+
   function saveActiveSessionLocal() {
     hasLocalActiveSession = true;
     const activeSess = getActiveSession();
@@ -500,12 +521,16 @@
       (item?.aliases && typeof item.aliases === 'object') ||
       Array.isArray(item?.deletedPlayers) ||
       Array.isArray(item?.deletedSessionIds) ||
+      Array.isArray(item?.deletedMatchIds) ||
       Number(item?.clearTs) > 0
     );
     let changed = false;
     let needsPushBack = false;
 
     if (metaHolder?.clearTs) applyRemoteClearTs(metaHolder.clearTs);
+    if (Array.isArray(metaHolder?.deletedMatchIds) && mergeDeletedMatchIds(metaHolder.deletedMatchIds)) {
+      changed = true;
+    }
     if (Array.isArray(metaHolder?.deletedPlayers) && mergeDeletedPlayers(metaHolder.deletedPlayers)) {
       changed = true;
     }
@@ -802,6 +827,7 @@
       clearTs = Math.max(clearTs, Number(sm.clearTs) || 0);
       if (Array.isArray(sm.deletedPlayers)) mergeDeletedPlayers(sm.deletedPlayers);
       if (Array.isArray(sm.deletedSessionIds)) mergeDeletedSessionIds(sm.deletedSessionIds);
+      if (Array.isArray(sm.deletedMatchIds)) mergeDeletedMatchIds(sm.deletedMatchIds);
     }
   } catch (e) {}
 
@@ -900,7 +926,7 @@
   backfillMatchPlayerIds();
 
   function saveSyncMeta() {
-    const meta = { sessionsUpdatedAt, clearTs, deletedPlayers, deletedSessionIds };
+    const meta = { sessionsUpdatedAt, clearTs, deletedPlayers, deletedSessionIds, deletedMatchIds: deletedIds };
     try { localStorage.setItem(SYNC_META_KEY, JSON.stringify(meta)); } catch (e) {}
     idbSet(SYNC_META_KEY, meta);
   }
@@ -921,7 +947,8 @@
             aliases: nameAliases,
             clearTs,
             deletedPlayers,
-            deletedSessionIds
+            deletedSessionIds,
+            deletedMatchIds: deletedIds
           }
         : { id: s.id, title: s.title, updatedAt: s.updatedAt, state: s.state }
     );
@@ -1046,6 +1073,8 @@
         const roomSessions = Array.isArray(res.room.sessions) ? res.room.sessions : [];
         const clearHolder = roomSessions.find(item => Number(item?.clearTs) > 0);
         if (clearHolder) applyRemoteClearTs(clearHolder.clearTs);
+        const delMatchHolder = roomSessions.find(item => Array.isArray(item?.deletedMatchIds));
+        if (delMatchHolder) mergeDeletedMatchIds(delMatchHolder.deletedMatchIds);
         const delHolder = roomSessions.find(item => Array.isArray(item?.deletedPlayers));
         if (delHolder && mergeDeletedPlayers(delHolder.deletedPlayers)) {
           purgeDeletedPlayersFromHistory();
@@ -1210,6 +1239,12 @@
         changed = true;
       }
       if (idbMeta && Array.isArray(idbMeta.deletedSessionIds) && mergeDeletedSessionIds(idbMeta.deletedSessionIds)) {
+        changed = true;
+      }
+      if (Array.isArray(idbDeleted) && mergeDeletedMatchIds(idbDeleted)) {
+        changed = true;
+      }
+      if (idbMeta && Array.isArray(idbMeta.deletedMatchIds) && mergeDeletedMatchIds(idbMeta.deletedMatchIds)) {
         changed = true;
       }
       if (Array.isArray(idbDeletedPlayers) && mergeDeletedPlayers(idbDeletedPlayers)) {
@@ -1681,11 +1716,12 @@
   }
 
   function buildLeaderboardSection(titleText, items, mode) {
-    const frag = document.createDocumentFragment();
+    const col = document.createElement('div');
+    col.className = 'leaderboard-col';
     const title = document.createElement('h3');
     title.className = 'section-title';
     title.textContent = titleText;
-    frag.append(title);
+    col.append(title);
 
     const rankList = document.createElement('div');
     rankList.className = 'rank-list';
@@ -1705,7 +1741,7 @@
       const pos = document.createElement('div');
       const posMod = val > 0 && val === topVal ? (isWins ? ' win' : ' top') : '';
       pos.className = 'rank-pos' + posMod;
-      pos.textContent = '#' + (idx + 1);
+      pos.textContent = String(idx + 1);
 
       const info = document.createElement('div');
       info.style.minWidth = '0';
@@ -1714,10 +1750,9 @@
       nameEl.className = 'rank-name';
       nameEl.textContent = item.name;
 
-      const avg = item.games ? Math.round((item.totalScore / item.games) * 10) / 10 : 0;
       const meta = document.createElement('div');
       meta.className = 'rank-meta';
-      meta.textContent = `${item.games} game • Rata-rata ${avg} poin`;
+      meta.textContent = `${item.games} game`;
 
       info.append(nameEl, meta);
       left.append(pos, info);
@@ -1744,14 +1779,36 @@
       row.append(left, badges);
       rankList.append(row);
     });
-    frag.append(rankList);
-    return frag;
+    col.append(rankList);
+    return col;
+  }
+
+  let confirmDeleteMatchId = null;
+
+  function deleteSingleMatch(matchId) {
+    if (!matchId) return false;
+    if (!deletedIds.includes(matchId)) {
+      deletedIds.push(matchId);
+      saveDeletedIds();
+    }
+    localHistory = localHistory.filter(m => m.id !== matchId);
+    confirmDeleteMatchId = null;
+    saveHistory(true);
+    saveState();
+    if (cloudMode === 'supabase' && SB) {
+      SB.deleteMatch(matchId);
+      pushRoomNow();
+    }
+    renderHistoryModal();
+    showToast('1 riwayat pertandingan dihapus');
+    return true;
   }
 
   function renderHistoryModal() {
     const body = $('modalBody');
     body.replaceChildren();
     confirmClear = false;
+    confirmDeleteMatchId = null;
     const matches = getAllMatches();
     $('clearHistoryBtn').textContent = 'Hapus Riwayat';
     $('clearHistoryBtn').disabled = matches.length === 0;
@@ -1801,10 +1858,67 @@
       a.name.localeCompare(b.name, 'id')
     );
 
-    body.append(
-      buildLeaderboardSection('Riwayat Kalah Terbanyak sampai Terdikit', leaderboard, 'losses'),
-      buildLeaderboardSection('Riwayat Menang Terbanyak sampai Terdikit', winLeaderboard, 'wins')
+    const grid = document.createElement('div');
+    grid.className = 'leaderboard-grid';
+    grid.append(
+      buildLeaderboardSection('Kalah Terbanyak', leaderboard, 'losses'),
+      buildLeaderboardSection('Menang Terbanyak', winLeaderboard, 'wins')
     );
+    body.append(grid);
+
+    const matchTitle = document.createElement('h3');
+    matchTitle.className = 'section-title';
+    matchTitle.textContent = `Riwayat Pertandingan (${filteredMatches.length})`;
+    body.append(matchTitle);
+
+    const matchList = document.createElement('div');
+    matchList.className = 'match-list';
+    filteredMatches.slice(0, 30).forEach(match => {
+      const mEl = document.createElement('div');
+      mEl.className = 'match-item';
+
+      const mTop = document.createElement('div');
+      mTop.className = 'match-top';
+
+      const dateSpan = document.createElement('span');
+      dateSpan.textContent = `${formatDate(match.date)} • ${match.roundsCount || 7} ronde`;
+
+      const delBtn = document.createElement('button');
+      delBtn.type = 'button';
+      delBtn.className = 'match-del';
+      delBtn.textContent = 'Hapus';
+      delBtn.onclick = () => {
+        if (confirmDeleteMatchId !== match.id) {
+          confirmDeleteMatchId = match.id;
+          matchList.querySelectorAll('.match-del').forEach(b => {
+            b.textContent = 'Hapus';
+            b.classList.remove('confirm');
+          });
+          delBtn.textContent = 'Yakin?';
+          delBtn.classList.add('confirm');
+          return;
+        }
+        deleteSingleMatch(match.id);
+      };
+
+      mTop.append(dateSpan, delBtn);
+
+      const mScores = document.createElement('div');
+      mScores.className = 'match-scores';
+      const sortedPlayers = [...(match.players || [])].sort((a, b) => (Number(b.total) || 0) - (Number(a.total) || 0));
+      sortedPlayers.forEach(p => {
+        const rp = p.playerId ? getRosterById(p.playerId) : null;
+        const pName = rp ? rp.name : resolveCanonicalName(p.name);
+        const chip = document.createElement('span');
+        chip.className = 'score-chip' + (p.lost ? ' lost' : p.won ? ' won' : '');
+        chip.textContent = `${pName}: ${p.total}`;
+        mScores.append(chip);
+      });
+
+      mEl.append(mTop, mScores);
+      matchList.append(mEl);
+    });
+    body.append(matchList);
   }
 
   function openHistoryModal() {
