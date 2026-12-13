@@ -1810,9 +1810,6 @@
     confirmClear = false;
     confirmDeleteMatchId = null;
     const matches = getAllMatches();
-    $('clearHistoryBtn').textContent = 'Hapus Riwayat';
-    $('clearHistoryBtn').disabled = matches.length === 0;
-    $('saveCurrentBtn').disabled = !hasAnyScore();
 
     const periodDefs = [
       { id: 'all', label: 'Semua' },
@@ -2943,35 +2940,6 @@
     render();
     renderRosterModal();
     showToast(`Pemain "${clean}" ditambahkan`);
-  };
-
-  $('saveCurrentBtn').onclick = () => {
-    if (autoSound) triggerSound(false);
-    if (recordCurrentGame()) {
-      renderHistoryModal();
-      showToast('Skor game saat ini disimpan ke Supabase');
-    }
-  };
-
-  $('clearHistoryBtn').onclick = () => {
-    const all = getAllMatches();
-    if (!all.length) return;
-    if (!confirmClear) {
-      confirmClear = true;
-      $('clearHistoryBtn').textContent = 'Klik lagi untuk konfirmasi';
-      return;
-    }
-    localHistory = [];
-    clearTs = Date.now();
-    sessionsUpdatedAt = Math.max(sessionsUpdatedAt + 1, clearTs);
-    saveSyncMeta();
-    saveHistory(true);
-    if (cloudMode === 'supabase' && SB) {
-      SB.clearAllMatches();
-      pushRoomNow();
-    }
-    renderHistoryModal();
-    showToast('Semua riwayat berhasil dihapus');
   };
 
   $('scroll').addEventListener('scroll', closePlayerPicker, { passive: true });
