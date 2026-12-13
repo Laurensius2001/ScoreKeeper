@@ -1752,7 +1752,7 @@
 
       const meta = document.createElement('div');
       meta.className = 'rank-meta';
-      meta.textContent = `${item.games} game`;
+      meta.textContent = `${item.games} game • ${item.totalScore} poin`;
 
       info.append(nameEl, meta);
       left.append(pos, info);
@@ -1883,25 +1883,7 @@
       const dateSpan = document.createElement('span');
       dateSpan.textContent = `${formatDate(match.date)} • ${match.roundsCount || 7} ronde`;
 
-      const delBtn = document.createElement('button');
-      delBtn.type = 'button';
-      delBtn.className = 'match-del';
-      delBtn.textContent = 'Hapus';
-      delBtn.onclick = () => {
-        if (confirmDeleteMatchId !== match.id) {
-          confirmDeleteMatchId = match.id;
-          matchList.querySelectorAll('.match-del').forEach(b => {
-            b.textContent = 'Hapus';
-            b.classList.remove('confirm');
-          });
-          delBtn.textContent = 'Yakin?';
-          delBtn.classList.add('confirm');
-          return;
-        }
-        deleteSingleMatch(match.id);
-      };
-
-      mTop.append(dateSpan, delBtn);
+      mTop.append(dateSpan);
 
       const mScores = document.createElement('div');
       mScores.className = 'match-scores';
