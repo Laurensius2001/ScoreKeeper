@@ -313,6 +313,10 @@ body[data-layout="bottom"] .controls-bar{
   margin-top:8px;
   margin-bottom:0;
 }
+body[data-layout="bottom"] .season-widget{
+  order:4;
+  margin-top:8px;
+}
 .round-tools{
   display:flex;
   justify-content:center;
@@ -596,6 +600,191 @@ body[data-layout="bottom"] .controls-bar{
   background:var(--key-quick-bg);
 }
 .keys button:active{background:var(--key-active);color:var(--key-text);transform:translateY(1px)}
+.season-widget{
+  flex-shrink:0;
+  margin-top:10px;
+  background:var(--surface);
+  border:1px solid var(--border);
+  border-radius:var(--card-radius);
+  padding:10px 12px;
+}
+.season-widget.ended{
+  border-color:var(--accent-soft-border);
+}
+.season-head{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:8px;
+  flex-wrap:wrap;
+  margin-bottom:8px;
+}
+.season-title{
+  display:inline-flex;
+  align-items:center;
+  gap:6px;
+  font-size:12px;
+  font-weight:700;
+  letter-spacing:.04em;
+  text-transform:uppercase;
+  color:var(--accent-soft-text);
+}
+.season-widget.ended .season-title{
+  font-size:14px;
+  letter-spacing:.05em;
+}
+.season-target{
+  font-size:11px;
+  font-weight:600;
+  color:var(--text-muted);
+  background:var(--surface-2);
+  border:1px solid var(--border);
+  border-radius:var(--pill-radius);
+  padding:2px 9px;
+  white-space:nowrap;
+}
+.countdown-grid{
+  display:grid;
+  grid-template-columns:repeat(4,minmax(0,1fr));
+  gap:6px;
+}
+.countdown-box{
+  background:var(--surface-2);
+  border:1px solid var(--border);
+  border-radius:var(--key-radius);
+  padding:7px 4px;
+  text-align:center;
+}
+.countdown-val{
+  font-size:clamp(16px,4.4vw,22px);
+  font-weight:700;
+  line-height:1.1;
+  font-variant-numeric:tabular-nums;
+  color:var(--text);
+}
+.countdown-unit{
+  font-size:10px;
+  font-weight:600;
+  text-transform:uppercase;
+  letter-spacing:.04em;
+  color:var(--text-muted);
+  margin-top:2px;
+}
+.season-summary-grid{
+  display:grid;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  gap:8px;
+}
+.season-col{
+  background:var(--surface-2);
+  border:1px solid var(--border);
+  border-radius:var(--key-radius);
+  padding:8px;
+  min-width:0;
+}
+.season-col-title{
+  display:flex;
+  align-items:center;
+  gap:5px;
+  font-size:11px;
+  font-weight:700;
+  text-transform:uppercase;
+  letter-spacing:.03em;
+  margin:0 0 6px;
+}
+.season-col-title.win{color:var(--accent-soft-text)}
+.season-col-title.loss{color:#ff8b8b}
+[data-theme="paper"] .season-col-title.loss{color:var(--danger)}
+.season-top-list{
+  display:flex;
+  flex-direction:column;
+  gap:5px;
+}
+.season-top-item{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:6px;
+  background:var(--surface);
+  border:1px solid var(--border);
+  border-radius:var(--key-radius);
+  padding:5px 7px;
+  min-width:0;
+}
+.season-top-left{
+  display:flex;
+  align-items:center;
+  gap:6px;
+  min-width:0;
+  flex:1;
+}
+.season-rank-num{
+  width:19px;
+  height:19px;
+  border-radius:50%;
+  background:var(--surface-3);
+  color:var(--text);
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  font-size:10px;
+  font-weight:700;
+  flex-shrink:0;
+}
+.season-rank-num.win{background:var(--accent);color:#fff}
+.season-rank-num.loss{background:var(--danger);color:#fff}
+.season-top-name{
+  font-size:12px;
+  font-weight:600;
+  overflow:hidden;
+  text-overflow:ellipsis;
+  white-space:nowrap;
+  min-width:0;
+}
+.season-top-stat{
+  font-size:10px;
+  font-weight:700;
+  padding:2px 6px;
+  border-radius:var(--pill-radius);
+  white-space:nowrap;
+  flex-shrink:0;
+  background:var(--surface-3);
+  color:var(--text);
+}
+.season-top-stat.win{background:var(--accent);color:#fff}
+.season-top-stat.loss{background:var(--danger);color:#fff}
+.season-empty{
+  text-align:center;
+  font-size:12px;
+  color:var(--text-muted);
+  padding:8px 6px;
+}
+.season-archive-card{
+  background:var(--surface-2);
+  border:1px solid var(--accent-soft-border);
+  border-radius:var(--card-radius);
+  padding:10px 12px;
+  display:flex;
+  flex-direction:column;
+  gap:8px;
+}
+.season-archive-head{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:8px;
+  flex-wrap:wrap;
+}
+.season-archive-actions{
+  display:flex;
+  align-items:center;
+  gap:6px;
+}
+.season-backup-note{
+  font-size:11px;
+  color:var(--text-muted);
+  margin:0;
+}
 .menu{
   position:absolute;
   z-index:25;
@@ -1275,6 +1464,17 @@ button:focus-visible{outline:2px solid var(--border-strong);outline-offset:-3px}
   .leaderboard-col .rank-meta{font-size:10px}
   .leaderboard-col .loss-badge,
   .leaderboard-col .win-badge{font-size:10px;padding:3px 6px}
+  .season-widget{padding:8px 9px;margin-top:8px}
+  .season-summary-grid{gap:6px}
+  .season-col{padding:6px}
+  .season-top-item{padding:4px 5px;gap:4px}
+  .season-top-name{font-size:11px}
+  .season-top-stat{font-size:9.5px;padding:2px 5px}
+}
+@media(max-height:700px){
+  .season-widget{padding:7px 9px;margin-top:6px}
+  .season-head{margin-bottom:5px}
+  .countdown-box{padding:5px 3px}
 }
 @media(max-width:400px){
   header{padding:0 8px}
@@ -1292,7 +1492,8 @@ button:focus-visible{outline:2px solid var(--border-strong);outline-offset:-3px}
     padding:16px 24px 72px;
   }
   .controls-bar,
-  .keys{
+  .keys,
+  .season-widget{
     width:100%;
     max-width:760px;
     margin-left:auto;

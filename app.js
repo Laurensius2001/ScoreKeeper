@@ -18,6 +18,11 @@
   const SOUND_KEY = 'c211-scorekeeper-sound-v1';
   const VOICE_KEY = 'c211-scorekeeper-voice-v1';
   const TABLE_PREFS_KEY = 'c211-scorekeeper-table-prefs-v1';
+  const SEASON_BACKUPS_KEY = 'c211-scorekeeper-season-backups-v1';
+  const SEASON_ID = 'q4-2026';
+  const SEASON_LABEL = 'Q4 2026';
+  const SEASON_END_ISO = '2026-12-31T23:59:00+07:00';
+  const SEASON_END_MS = Date.parse(SEASON_END_ISO);
   const IDB_NAME = 'c211-scorekeeper-db';
   const IDB_STORE = 'kv';
 
@@ -91,6 +96,10 @@
   let state = sessions[0].state;
   let localHistory = [];
   let deletedIds = [];
+  let seasonBackups = {};
+  let seasonArchives = {};
+  let seasonTimer = null;
+  let lastSeasonEndedState = null;
   let sessionsUpdatedAt = 0;
   let clearTs = 0;
   let lastLocalEditAt = 0;
@@ -512,6 +521,274 @@
     }
   }
 
+  function isSeasonEnded(nowMs) {
+    return (typeof nowMs === 'number' ? nowMs : Date.now()) >= SEASON_END_MS;
+  }
+
+  function sanitizeSeasonTopList(arr) {
+    if (!Array.isArray(arr)) return [];
+    return arr
+      .filter(item => item && typeof item === 'object' && typeof item.name === 'string' && item.name.trim())
+      .slice(0, 3)
+      .map(item => ({
+        name: String(item.name).trim().slice(0, 30),
+        wins: Math.max(0, Number(item.wins) || 0),
+        losses: Math.max(0, Number(item.losses) || 0),
+        games: Math.max(0, Number(item.games) || 0),
+        totalScore: Number(item.totalScore) || 0
+      }));
+  }
+
+  function sanitizeSeasonArchiveEntry(raw, fallbackId) {
+    if (!raw || typeof raw !== 'object') return null;
+    const id = String(raw.id || fallbackId || '').trim();
+    if (!id) return null;
+    return {
+      id,
+      label: String(raw.label || (id === SEASON_ID ? SEASON_LABEL : id)).trim(),
+      cutoffIso: String(raw.cutoffIso || SEASON_END_ISO),
+      cutoffMs: Number(raw.cutoffMs) || SEASON_END_MS,
+      archivedAt: String(raw.archivedAt || new Date().toISOString()),
+      totalMatches: Math.max(0, Number(raw.totalMatches) || 0),
+      topWinners: sanitizeSeasonTopList(raw.topWinners),
+      topLosers: sanitizeSeasonTopList(raw.topLosers)
+    };
+  }
+
+  function sanitizeSeasonArchives(obj) {
+    if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return {};
+    const out = {};
+    for (const [key, val] of Object.entries(obj)) {
+      const clean = sanitizeSeasonArchiveEntry(val, key);
+      if (clean) out[clean.id] = clean;
+    }
+    return out;
+  }
+
+  function sanitizeSeasonBackups(obj) {
+    if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return {};
+    const out = {};
+    for (const [key, val] of Object.entries(obj)) {
+      if (!val || typeof val !== 'object') continue;
+      const id = String(val.id || key || '').trim();
+      if (!id) continue;
+      const matches = sanitizeMatches(val.matches);
+      const summary = sanitizeSeasonArchiveEntry(val.summary, id);
+      out[id] = {
+        id,
+        label: String(val.label || (id === SEASON_ID ? SEASON_LABEL : id)).trim(),
+        cutoffIso: String(val.cutoffIso || SEASON_END_ISO),
+        cutoffMs: Number(val.cutoffMs) || SEASON_END_MS,
+        archivedAt: String(val.archivedAt || new Date().toISOString()),
+        matches,
+        summary
+      };
+    }
+    return out;
+  }
+
+  function saveSeasonBackups() {
+    try { localStorage.setItem(SEASON_BACKUPS_KEY, JSON.stringify(seasonBackups)); } catch (e) {}
+    idbSet(SEASON_BACKUPS_KEY, seasonBackups);
+  }
+
+  function buildSeasonSummary(matches, seasonId) {
+    const id = seasonId || SEASON_ID;
+    const cleanMatches = sanitizeMatches(matches);
+    const lossLeaderboard = computeLeaderboard(cleanMatches);
+    const winLeaderboard = [...lossLeaderboard].sort((a, b) =>
+      b.wins - a.wins ||
+      a.totalScore - b.totalScore ||
+      b.games - a.games ||
+      a.name.localeCompare(b.name, 'id')
+    );
+    const mapTop = item => ({
+      name: item.name,
+      wins: item.wins,
+      losses: item.losses,
+      games: item.games,
+      totalScore: item.totalScore
+    });
+    return {
+      id,
+      label: id === SEASON_ID ? SEASON_LABEL : id,
+      cutoffIso: SEASON_END_ISO,
+      cutoffMs: SEASON_END_MS,
+      archivedAt: new Date().toISOString(),
+      totalMatches: cleanMatches.length,
+      topWinners: winLeaderboard.slice(0, 3).map(mapTop),
+      topLosers: lossLeaderboard.slice(0, 3).map(mapTop)
+    };
+  }
+
+  function mergeSeasonArchives(remoteObj) {
+    const incoming = sanitizeSeasonArchives(remoteObj);
+    let changed = false;
+    for (const [id, entry] of Object.entries(incoming)) {
+      const cur = seasonArchives[id];
+      const localBackupCount = Array.isArray(seasonBackups[id]?.matches) ? seasonBackups[id].matches.length : 0;
+      if (localBackupCount > entry.totalMatches && cur && cur.totalMatches >= localBackupCount) {
+        continue;
+      }
+      if (
+        !cur ||
+        entry.totalMatches > cur.totalMatches ||
+        (entry.totalMatches === cur.totalMatches && JSON.stringify(entry.topWinners) !== JSON.stringify(cur.topWinners)) ||
+        (entry.totalMatches === cur.totalMatches && JSON.stringify(entry.topLosers) !== JSON.stringify(cur.topLosers))
+      ) {
+        seasonArchives[id] = entry;
+        changed = true;
+      }
+    }
+    if (changed) saveSyncMeta();
+    return changed;
+  }
+
+  function mergeSeasonBackupMatches(seasonId, incomingMatches) {
+    const id = seasonId || SEASON_ID;
+    const deletedSet = new Set(deletedIds);
+    const existingEntry = seasonBackups[id];
+    const existingMatches = Array.isArray(existingEntry?.matches) ? existingEntry.matches : [];
+    const map = new Map();
+
+    for (const m of existingMatches) {
+      if (deletedSet.has(m.id)) continue;
+      if (new Date(m.date).getTime() <= SEASON_END_MS) {
+        map.set(m.id, m);
+      }
+    }
+
+    let changed = false;
+    for (const raw of sanitizeMatches(incomingMatches)) {
+      if (deletedSet.has(raw.id)) continue;
+      const ms = new Date(raw.date).getTime();
+      if (ms > SEASON_END_MS || ms <= clearTs) continue;
+      const stripped = stripDeletedPlayersFromMatch(raw);
+      if (stripped.empty) continue;
+      const prev = map.get(stripped.match.id);
+      if (!prev || JSON.stringify(prev.players) !== JSON.stringify(stripped.match.players)) {
+        map.set(stripped.match.id, stripped.match);
+        changed = true;
+      }
+    }
+
+    const mergedMatches = Array.from(map.values()).sort(
+      (a, b) => new Date(b.date).getTime() - new Date(a.date).getTime()
+    );
+    if (!existingEntry || changed || mergedMatches.length !== existingMatches.length) {
+      const summary = buildSeasonSummary(mergedMatches, id);
+      seasonBackups[id] = {
+        id,
+        label: id === SEASON_ID ? SEASON_LABEL : id,
+        cutoffIso: SEASON_END_ISO,
+        cutoffMs: SEASON_END_MS,
+        archivedAt: existingEntry?.archivedAt || new Date().toISOString(),
+        matches: mergedMatches,
+        summary
+      };
+      const curArch = seasonArchives[id];
+      if (mergedMatches.length > 0 || !curArch) {
+        seasonArchives[id] = summary;
+      }
+      saveSeasonBackups();
+      saveSyncMeta();
+      return true;
+    }
+    return false;
+  }
+
+  function getSeasonSummary(seasonId) {
+    const id = seasonId || SEASON_ID;
+    const backup = seasonBackups[id];
+    if (backup && Array.isArray(backup.matches) && backup.matches.length > 0) {
+      return buildSeasonSummary(backup.matches, id);
+    }
+    if (seasonArchives[id]) {
+      return seasonArchives[id];
+    }
+    return {
+      id,
+      label: id === SEASON_ID ? SEASON_LABEL : id,
+      cutoffIso: SEASON_END_ISO,
+      cutoffMs: SEASON_END_MS,
+      archivedAt: '',
+      totalMatches: 0,
+      topWinners: [],
+      topLosers: []
+    };
+  }
+
+  function downloadSeasonBackup(seasonId) {
+    const id = seasonId || SEASON_ID;
+    const backup = seasonBackups[id];
+    const summary = getSeasonSummary(id);
+    const payload = {
+      season: summary.label,
+      cutoffWIB: '31 Desember 2026 23:59 WIB',
+      cutoffIso: SEASON_END_ISO,
+      exportedAt: new Date().toISOString(),
+      summary,
+      matches: Array.isArray(backup?.matches) ? backup.matches : []
+    };
+    try {
+      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `backup-leaderboard-${id}.json`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      showToast(`Backup ${summary.label} diunduh (${payload.matches.length} game)`);
+    } catch (e) {
+      showToast('Gagal mengunduh file backup');
+    }
+  }
+
+  function checkSeasonRollover(opts) {
+    if (!isSeasonEnded()) return false;
+    const q4Matches = localHistory.filter(m => new Date(m.date).getTime() <= SEASON_END_MS);
+    let changed = false;
+
+    if (q4Matches.length > 0) {
+      if (mergeSeasonBackupMatches(SEASON_ID, q4Matches)) changed = true;
+      localHistory = localHistory.filter(m => new Date(m.date).getTime() > SEASON_END_MS);
+      saveHistory(true);
+      changed = true;
+    } else if (!seasonBackups[SEASON_ID] || !seasonArchives[SEASON_ID]) {
+      const summary = getSeasonSummary(SEASON_ID);
+      if (!seasonBackups[SEASON_ID]) {
+        seasonBackups[SEASON_ID] = {
+          id: SEASON_ID,
+          label: SEASON_LABEL,
+          cutoffIso: SEASON_END_ISO,
+          cutoffMs: SEASON_END_MS,
+          archivedAt: new Date().toISOString(),
+          matches: [],
+          summary
+        };
+        saveSeasonBackups();
+      }
+      if (!seasonArchives[SEASON_ID]) {
+        seasonArchives[SEASON_ID] = summary;
+        saveSyncMeta();
+      }
+      changed = true;
+    }
+
+    if (changed) {
+      if (cloudMode === 'supabase' && !isApplyingRemote) {
+        scheduleCloudPush();
+      }
+      if (!$('historyModal').hidden) renderHistoryModal();
+    }
+    if (opts && opts.fromLiveTick) {
+      showToast(`Season ${SEASON_LABEL} selesai! Leaderboard History direset (backup aman).`);
+    }
+    return changed;
+  }
+
   function applySessionsPayload(p, opts) {
     const isRemote = Boolean(opts && opts.isRemote);
     const isRemoteNewer = Boolean(opts && opts.isRemoteNewer);
@@ -522,12 +799,16 @@
       Array.isArray(item?.deletedPlayers) ||
       Array.isArray(item?.deletedSessionIds) ||
       Array.isArray(item?.deletedMatchIds) ||
+      (item?.seasonArchives && typeof item.seasonArchives === 'object') ||
       Number(item?.clearTs) > 0
     );
     let changed = false;
     let needsPushBack = false;
 
     if (metaHolder?.clearTs) applyRemoteClearTs(metaHolder.clearTs);
+    if (metaHolder?.seasonArchives && mergeSeasonArchives(metaHolder.seasonArchives)) {
+      changed = true;
+    }
     if (Array.isArray(metaHolder?.deletedMatchIds) && mergeDeletedMatchIds(metaHolder.deletedMatchIds)) {
       changed = true;
     }
@@ -828,7 +1109,15 @@
       if (Array.isArray(sm.deletedPlayers)) mergeDeletedPlayers(sm.deletedPlayers);
       if (Array.isArray(sm.deletedSessionIds)) mergeDeletedSessionIds(sm.deletedSessionIds);
       if (Array.isArray(sm.deletedMatchIds)) mergeDeletedMatchIds(sm.deletedMatchIds);
+      if (sm.seasonArchives && typeof sm.seasonArchives === 'object') {
+        seasonArchives = sanitizeSeasonArchives(sm.seasonArchives);
+      }
     }
+  } catch (e) {}
+
+  try {
+    const sbk = sanitizeSeasonBackups(JSON.parse(localStorage.getItem(SEASON_BACKUPS_KEY)));
+    if (Object.keys(sbk).length) seasonBackups = sbk;
   } catch (e) {}
 
   try {
@@ -926,7 +1215,14 @@
   backfillMatchPlayerIds();
 
   function saveSyncMeta() {
-    const meta = { sessionsUpdatedAt, clearTs, deletedPlayers, deletedSessionIds, deletedMatchIds: deletedIds };
+    const meta = {
+      sessionsUpdatedAt,
+      clearTs,
+      deletedPlayers,
+      deletedSessionIds,
+      deletedMatchIds: deletedIds,
+      seasonArchives
+    };
     try { localStorage.setItem(SYNC_META_KEY, JSON.stringify(meta)); } catch (e) {}
     idbSet(SYNC_META_KEY, meta);
   }
@@ -948,7 +1244,8 @@
             clearTs,
             deletedPlayers,
             deletedSessionIds,
-            deletedMatchIds: deletedIds
+            deletedMatchIds: deletedIds,
+            seasonArchives
           }
         : { id: s.id, title: s.title, updatedAt: s.updatedAt, state: s.state }
     );
@@ -1044,6 +1341,7 @@
     }
     render();
     applyActiveTablePrefs();
+    renderSeasonWidget();
     if (!$('historyModal').hidden) renderHistoryModal();
     if (!$('rosterModal').hidden) renderRosterModal();
     if (!$('sessionsModal').hidden) renderSessionsModal();
@@ -1079,6 +1377,10 @@
         if (delHolder && mergeDeletedPlayers(delHolder.deletedPlayers)) {
           purgeDeletedPlayersFromHistory();
         }
+        const archiveHolder = roomSessions.find(item => item?.seasonArchives && typeof item.seasonArchives === 'object');
+        if (archiveHolder) {
+          mergeSeasonArchives(archiveHolder.seasonArchives);
+        }
         const rosterHolder = roomSessions.find(item => Array.isArray(item?.roster) || Array.isArray(item?.rosterPlayers));
         const hasLegacyOrCorruptRoster = Boolean(
           rosterHolder && (
@@ -1105,14 +1407,34 @@
       }
 
       const deletedSet = new Set(deletedIds);
+      const seasonEnded = isSeasonEnded();
       const isVisibleMatch = m => !deletedSet.has(m.id) && new Date(m.date).getTime() > clearTs;
-      const remoteMatches = sanitizeMatches(res.matches).filter(isVisibleMatch);
-      const remoteIds = new Set(remoteMatches.map(m => m.id));
+      const allValidRemote = sanitizeMatches(res.matches).filter(isVisibleMatch);
+      const remoteIds = new Set(allValidRemote.map(m => m.id));
 
-      const localMap = new Map(localHistory.filter(isVisibleMatch).map(m => [m.id, m]));
+      let seasonBackupChanged = false;
+      if (seasonEnded) {
+        if (checkSeasonRollover()) seasonBackupChanged = true;
+        const archivedRemote = allValidRemote.filter(m => new Date(m.date).getTime() <= SEASON_END_MS);
+        if (archivedRemote.length && mergeSeasonBackupMatches(SEASON_ID, archivedRemote)) {
+          seasonBackupChanged = true;
+        }
+      }
+
+      const isActiveMatch = m => isVisibleMatch(m) && (!seasonEnded || new Date(m.date).getTime() > SEASON_END_MS);
+      const remoteMatches = allValidRemote.filter(isActiveMatch);
+
+      const localMap = new Map(localHistory.filter(isActiveMatch).map(m => [m.id, m]));
       const missingInRemote = [];
       for (const [id, lm] of localMap.entries()) {
         if (!remoteIds.has(id)) missingInRemote.push(lm);
+      }
+      if (seasonEnded && Array.isArray(seasonBackups[SEASON_ID]?.matches)) {
+        for (const bm of seasonBackups[SEASON_ID].matches) {
+          if (!deletedSet.has(bm.id) && !remoteIds.has(bm.id)) {
+            missingInRemote.push(bm);
+          }
+        }
       }
       let changed = false;
       const canOverwriteSameId = Date.now() - lastLocalEditAt >= 2000;
@@ -1142,7 +1464,10 @@
       }
       const purgeRes = purgeDeletedPlayersFromHistory();
       const backfillRes = backfillMatchPlayerIds();
-      if (changed || purgeRes.changed || backfillRes.changed) {
+      if (seasonBackupChanged) {
+        renderSeasonWidget();
+      }
+      if (changed || purgeRes.changed || backfillRes.changed || seasonBackupChanged) {
         if (!$('historyModal').hidden) renderHistoryModal();
       }
       if (isInitial) {
@@ -1178,6 +1503,13 @@
           if (!$('historyModal').hidden) renderHistoryModal();
           return;
         }
+        if (isSeasonEnded() && new Date(stripped.match.date).getTime() <= SEASON_END_MS) {
+          if (mergeSeasonBackupMatches(SEASON_ID, [stripped.match])) {
+            renderSeasonWidget();
+            if (!$('historyModal').hidden) renderHistoryModal();
+          }
+          return;
+        }
         const idx = localHistory.findIndex(m => m.id === mapped.id);
         if (idx === -1) localHistory.unshift(stripped.match);
         else localHistory[idx] = stripped.match;
@@ -1209,7 +1541,10 @@
   }
 
   function getAllMatches() {
-    return [...localHistory].sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+    const ended = isSeasonEnded();
+    return localHistory
+      .filter(m => !ended || new Date(m.date).getTime() > SEASON_END_MS)
+      .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
   }
 
   function initStorageAndSync() {
@@ -1224,9 +1559,24 @@
       idbGet(DELETED_PLAYERS_KEY),
       idbGet(DELETED_SESSIONS_KEY),
       idbGet(SYNC_META_KEY),
-      idbGet(TABLE_PREFS_KEY)
-    ]).then(([idbRoster, idbAliases, idbSessions, idbActiveSession, idbState, idbHistory, idbDeleted, idbDeletedPlayers, idbDeletedSessions, idbMeta, idbTablePrefs]) => {
+      idbGet(TABLE_PREFS_KEY),
+      idbGet(SEASON_BACKUPS_KEY)
+    ]).then(([idbRoster, idbAliases, idbSessions, idbActiveSession, idbState, idbHistory, idbDeleted, idbDeletedPlayers, idbDeletedSessions, idbMeta, idbTablePrefs, idbSeasonBackups]) => {
       let changed = false;
+      if (idbSeasonBackups && typeof idbSeasonBackups === 'object') {
+        const cleanBackups = sanitizeSeasonBackups(idbSeasonBackups);
+        for (const [sid, entry] of Object.entries(cleanBackups)) {
+          if (Array.isArray(entry.matches) && entry.matches.length) {
+            if (mergeSeasonBackupMatches(sid, entry.matches)) changed = true;
+          } else if (!seasonBackups[sid]) {
+            seasonBackups[sid] = entry;
+            changed = true;
+          }
+        }
+      }
+      if (idbMeta && idbMeta.seasonArchives && mergeSeasonArchives(idbMeta.seasonArchives)) {
+        changed = true;
+      }
       if (idbTablePrefs && typeof idbTablePrefs === 'object' && Object.keys(tablePrefs).length === 0) {
         tablePrefs = sanitizeTablePrefs(idbTablePrefs);
         changed = true;
@@ -1290,12 +1640,16 @@
         hasLocalHistory = true;
         changed = true;
       }
+      if (checkSeasonRollover()) {
+        changed = true;
+      }
       if (changed) {
         ensureRosterCoversBoard();
         purgeDeletedPlayersFromHistory();
         backfillMatchPlayerIds();
         applyActiveTablePrefs();
         render();
+        renderSeasonWidget();
         if (!$('historyModal').hidden) renderHistoryModal();
         if (!$('rosterModal').hidden) renderRosterModal();
         if (!$('sessionsModal').hidden) renderSessionsModal();
@@ -1804,11 +2158,240 @@
     return true;
   }
 
+  function buildSeasonTopColumn(titleHtml, items, mode) {
+    const col = document.createElement('div');
+    col.className = 'season-col';
+
+    const title = document.createElement('h4');
+    title.className = 'season-col-title ' + (mode === 'wins' ? 'win' : 'loss');
+    title.innerHTML = titleHtml;
+    col.append(title);
+
+    if (!items.length) {
+      const empty = document.createElement('div');
+      empty.className = 'season-empty';
+      empty.textContent = 'Belum ada data';
+      col.append(empty);
+      return col;
+    }
+
+    const list = document.createElement('div');
+    list.className = 'season-top-list';
+    const isWins = mode === 'wins';
+    items.slice(0, 3).forEach((item, idx) => {
+      const val = isWins ? item.wins : item.losses;
+      const row = document.createElement('div');
+      row.className = 'season-top-item';
+
+      const left = document.createElement('div');
+      left.className = 'season-top-left';
+
+      const num = document.createElement('span');
+      num.className = 'season-rank-num' + (idx === 0 && val > 0 ? (isWins ? ' win' : ' loss') : '');
+      num.textContent = String(idx + 1);
+
+      const nameEl = document.createElement('span');
+      nameEl.className = 'season-top-name';
+      nameEl.textContent = item.name;
+      nameEl.title = `${item.name} (${item.games} game • ${item.totalScore} poin)`;
+
+      left.append(num, nameEl);
+
+      const stat = document.createElement('span');
+      stat.className = 'season-top-stat' + (val > 0 ? (isWins ? ' win' : ' loss') : '');
+      stat.textContent = isWins ? `${val}x Menang` : `${val}x Kalah`;
+
+      row.append(left, stat);
+      list.append(row);
+    });
+    col.append(list);
+    return col;
+  }
+
+  function buildSeasonSummaryGrid(summary) {
+    const grid = document.createElement('div');
+    grid.className = 'season-summary-grid';
+    grid.append(
+      buildSeasonTopColumn('<i class="fa-solid fa-crown"></i> 3 Pemenang Terbanyak', summary.topWinners || [], 'wins'),
+      buildSeasonTopColumn('<i class="fa-solid fa-face-dizzy"></i> 3 Kalah Terbanyak', summary.topLosers || [], 'losses')
+    );
+    return grid;
+  }
+
+  function buildSeasonArchiveModalSection() {
+    const summary = getSeasonSummary(SEASON_ID);
+    const card = document.createElement('div');
+    card.className = 'season-archive-card';
+
+    const head = document.createElement('div');
+    head.className = 'season-archive-head';
+
+    const title = document.createElement('div');
+    title.className = 'season-title';
+    title.innerHTML = `<i class="fa-solid fa-trophy"></i> ${SEASON_LABEL}`;
+
+    const actions = document.createElement('div');
+    actions.className = 'season-archive-actions';
+
+    const countBadge = document.createElement('span');
+    countBadge.className = 'season-target';
+    countBadge.textContent = `${summary.totalMatches} game terarsip`;
+
+    const dlBtn = document.createElement('button');
+    dlBtn.type = 'button';
+    dlBtn.className = 'session-btn on';
+    dlBtn.innerHTML = '<i class="fa-solid fa-download"></i> Backup JSON';
+    dlBtn.onclick = () => downloadSeasonBackup(SEASON_ID);
+
+    actions.append(countBadge, dlBtn);
+    head.append(title, actions);
+    card.append(head);
+
+    if (summary.totalMatches > 0 && ((summary.topWinners && summary.topWinners.length) || (summary.topLosers && summary.topLosers.length))) {
+      card.append(buildSeasonSummaryGrid(summary));
+    } else {
+      const empty = document.createElement('div');
+      empty.className = 'season-empty';
+      empty.textContent = `Belum ada data pertandingan pada periode ${SEASON_LABEL}.`;
+      card.append(empty);
+    }
+
+    const note = document.createElement('p');
+    note.className = 'season-backup-note';
+    note.textContent = 'Riwayat lama telah dihapus dari UI aktif per 31 Des 2026 23:59 WIB, namun seluruh data tetap tersimpan sebagai backup.';
+    card.append(note);
+
+    return card;
+  }
+
+  function formatCountdownParts(diffMs) {
+    const totalSec = Math.max(0, Math.ceil(diffMs / 1000));
+    const days = Math.floor(totalSec / 86400);
+    const hours = Math.floor((totalSec % 86400) / 3600);
+    const minutes = Math.floor((totalSec % 3600) / 60);
+    const seconds = totalSec % 60;
+    const pad2 = n => String(n).padStart(2, '0');
+    return {
+      days: String(days),
+      hours: pad2(hours),
+      minutes: pad2(minutes),
+      seconds: pad2(seconds)
+    };
+  }
+
+  function renderSeasonWidget() {
+    const el = $('seasonWidget');
+    if (!el) return;
+    const nowMs = Date.now();
+    const ended = isSeasonEnded(nowMs);
+
+    if (ended) {
+      const wasRunning = lastSeasonEndedState === false;
+      lastSeasonEndedState = true;
+      checkSeasonRollover({ fromLiveTick: wasRunning });
+      if (seasonTimer) {
+        clearInterval(seasonTimer);
+        seasonTimer = null;
+      }
+
+      const summary = getSeasonSummary(SEASON_ID);
+      el.classList.add('ended');
+      el.replaceChildren();
+
+      const head = document.createElement('div');
+      head.className = 'season-head';
+
+      const title = document.createElement('div');
+      title.className = 'season-title';
+      title.innerHTML = `<i class="fa-solid fa-trophy"></i> ${SEASON_LABEL}`;
+
+      const badge = document.createElement('span');
+      badge.className = 'season-target';
+      badge.textContent = summary.totalMatches > 0 ? `${summary.totalMatches} Game • Backup Aman` : 'Season Selesai';
+
+      head.append(title, badge);
+      el.append(head);
+
+      if ((summary.topWinners && summary.topWinners.length) || (summary.topLosers && summary.topLosers.length)) {
+        el.append(buildSeasonSummaryGrid(summary));
+      } else {
+        const empty = document.createElement('div');
+        empty.className = 'season-empty';
+        empty.textContent = `Belum ada data pertandingan ${SEASON_LABEL}.`;
+        el.append(empty);
+      }
+      return;
+    }
+
+    lastSeasonEndedState = false;
+    el.classList.remove('ended');
+    const parts = formatCountdownParts(SEASON_END_MS - nowMs);
+    const existingDays = $('cdDays');
+
+    if (existingDays) {
+      existingDays.textContent = parts.days;
+      $('cdHours').textContent = parts.hours;
+      $('cdMins').textContent = parts.minutes;
+      $('cdSecs').textContent = parts.seconds;
+      return;
+    }
+
+    el.replaceChildren();
+    const head = document.createElement('div');
+    head.className = 'season-head';
+
+    const title = document.createElement('div');
+    title.className = 'season-title';
+    title.innerHTML = `<i class="fa-regular fa-clock"></i> Menuju Reset ${SEASON_LABEL}`;
+
+    const target = document.createElement('span');
+    target.className = 'season-target';
+    target.textContent = '31 Des 2026 • 23:59 WIB';
+
+    head.append(title, target);
+
+    const grid = document.createElement('div');
+    grid.className = 'countdown-grid';
+    const units = [
+      ['cdDays', parts.days, 'Hari'],
+      ['cdHours', parts.hours, 'Jam'],
+      ['cdMins', parts.minutes, 'Menit'],
+      ['cdSecs', parts.seconds, 'Detik']
+    ];
+    units.forEach(([id, val, label]) => {
+      const box = document.createElement('div');
+      box.className = 'countdown-box';
+
+      const valEl = document.createElement('div');
+      valEl.className = 'countdown-val';
+      valEl.id = id;
+      valEl.textContent = val;
+
+      const unitEl = document.createElement('div');
+      unitEl.className = 'countdown-unit';
+      unitEl.textContent = label;
+
+      box.append(valEl, unitEl);
+      grid.append(box);
+    });
+
+    el.append(head, grid);
+  }
+
+  function startSeasonCountdown() {
+    renderSeasonWidget();
+    if (seasonTimer) clearInterval(seasonTimer);
+    if (!isSeasonEnded()) {
+      seasonTimer = setInterval(renderSeasonWidget, 1000);
+    }
+  }
+
   function renderHistoryModal() {
     const body = $('modalBody');
     body.replaceChildren();
     confirmClear = false;
     confirmDeleteMatchId = null;
+    if (isSeasonEnded()) checkSeasonRollover();
     const matches = getAllMatches();
 
     const periodDefs = [
@@ -1839,12 +2422,17 @@
       const empty = document.createElement('div');
       empty.className = 'empty-state';
       if (!matches.length) {
-        empty.textContent = 'Belum ada riwayat tersimpan. Klik "Simpan Game Saat Ini" atau "Save & Reset Game Ini" setelah bermain.';
+        empty.textContent = isSeasonEnded()
+          ? `Leaderboard History aktif sudah direset per 31 Des 2026 23:59 WIB. Data ${SEASON_LABEL} tetap tersimpan aman di backup.`
+          : 'Belum ada riwayat tersimpan. Klik "Simpan Game Saat Ini" atau "Save & Reset Game Ini" setelah bermain.';
       } else {
         const activeLabel = (periodDefs.find(f => f.id === historyPeriod) || {}).label || '';
         empty.textContent = `Belum ada riwayat untuk periode "${activeLabel}".`;
       }
       body.append(empty);
+      if (isSeasonEnded()) {
+        body.append(buildSeasonArchiveModalSection());
+      }
       return;
     }
 
@@ -1898,6 +2486,9 @@
       matchList.append(mEl);
     });
     body.append(matchList);
+    if (isSeasonEnded()) {
+      body.append(buildSeasonArchiveModalSection());
+    }
   }
 
   function openHistoryModal() {
@@ -3018,11 +3609,13 @@
 
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') {
+      renderSeasonWidget();
       pullSupabaseSync(false);
       if (voiceEnabled && Voice && !Voice.isListening()) startVoiceStandby(true);
     }
   });
   window.addEventListener('focus', () => {
+    renderSeasonWidget();
     pullSupabaseSync(false);
   });
 
@@ -3051,5 +3644,6 @@
   updateVoiceUi();
   updateCloudMenuLabel();
   render();
+  startSeasonCountdown();
   initStorageAndSync();
 })();
