@@ -1455,6 +1455,28 @@ button:focus-visible{outline:2px solid var(--border-strong);outline-offset:-3px}
   border:1px solid rgba(255,255,255,.35);
 }
 
+@media(max-width:767px){
+  .season-widget{padding:5px 8px;margin-top:6px}
+  body[data-layout="bottom"] .season-widget{margin-top:6px}
+  .season-head{gap:4px;margin-bottom:4px;flex-wrap:nowrap}
+  .season-title{font-size:10px;gap:4px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .season-widget.ended .season-title{font-size:11px}
+  .season-target{font-size:9px;padding:1px 6px;flex-shrink:0}
+  .countdown-grid{gap:4px}
+  .countdown-box{padding:3px 2px}
+  .countdown-val{font-size:13px;line-height:1.05}
+  .countdown-unit{font-size:8px;margin-top:1px}
+  .season-summary-grid{gap:5px}
+  .season-col{padding:5px}
+  .season-col-title{font-size:9.5px;margin-bottom:4px;gap:3px}
+  .season-top-list{gap:3px}
+  .season-top-item{padding:3px 4px;gap:4px}
+  .season-top-left{gap:4px}
+  .season-rank-num{width:15px;height:15px;font-size:9px}
+  .season-top-name{font-size:10.5px}
+  .season-top-stat{font-size:8.5px;padding:1px 4px}
+  .season-empty{font-size:10.5px;padding:4px}
+}
 @media(max-width:480px){
   .leaderboard-grid{gap:8px}
   .leaderboard-col .rank-item{padding:7px 7px;gap:4px}
@@ -1464,17 +1486,16 @@ button:focus-visible{outline:2px solid var(--border-strong);outline-offset:-3px}
   .leaderboard-col .rank-meta{font-size:10px}
   .leaderboard-col .loss-badge,
   .leaderboard-col .win-badge{font-size:10px;padding:3px 6px}
-  .season-widget{padding:8px 9px;margin-top:8px}
-  .season-summary-grid{gap:6px}
-  .season-col{padding:6px}
-  .season-top-item{padding:4px 5px;gap:4px}
-  .season-top-name{font-size:11px}
-  .season-top-stat{font-size:9.5px;padding:2px 5px}
 }
-@media(max-height:700px){
-  .season-widget{padding:7px 9px;margin-top:6px}
-  .season-head{margin-bottom:5px}
-  .countdown-box{padding:5px 3px}
+@media(max-width:380px){
+  .season-widget{padding:4px 6px;margin-top:5px}
+  .season-title{font-size:9px}
+  .season-target{font-size:8.5px;padding:1px 5px}
+  .countdown-val{font-size:12px}
+  .countdown-unit{font-size:7.5px}
+  .season-col-title{font-size:8.5px}
+  .season-top-name{font-size:9.5px}
+  .season-top-stat{font-size:8px;padding:1px 4px}
 }
 @media(max-width:400px){
   header{padding:0 8px}
