@@ -296,25 +296,16 @@ main{
   margin:0 auto;
   display:flex;
   flex-direction:column;
-  padding:8px 10px calc(74px + env(safe-area-inset-bottom));
+  padding:8px 10px calc(14px + env(safe-area-inset-bottom));
 }
-.controls-bar{
-  flex-shrink:0;
-  display:flex;
-  align-items:center;
-  justify-content:space-between;
-  gap:8px;
-  margin-bottom:6px;
+body[data-layout="bottom"] .keys{
+  order:1;
+  margin-top:0;
+  margin-bottom:8px;
 }
-body[data-layout="bottom"] .scroll{order:1}
-body[data-layout="bottom"] .keys{order:2}
-body[data-layout="bottom"] .controls-bar{
-  order:3;
-  margin-top:8px;
-  margin-bottom:0;
-}
+body[data-layout="bottom"] .scroll{order:2}
 body[data-layout="bottom"] .season-widget{
-  order:4;
+  order:3;
   margin-top:8px;
 }
 .round-tools{
@@ -390,6 +381,7 @@ body[data-layout="bottom"] .season-widget{
 .board{
   display:grid;
   gap:clamp(3px,0.7dvh,7px) clamp(4px,1.4vw,10px);
+  padding:4px 3px;
   align-items:center;
   font-family:Arial,sans-serif;
   font-style:normal;
@@ -519,6 +511,56 @@ body[data-layout="bottom"] .season-widget{
 .cell:not(.selected){background:transparent}
 .cell.selected{background:var(--cell-selected);border-radius:var(--key-radius)}
 .cell:focus:not(.selected){outline:none}
+.cell.score-gold{
+  position:relative;
+  overflow:hidden;
+  border-radius:10px;
+  border:2px solid #f5c542;
+  color:#ffe680;
+  font-weight:700;
+  background:linear-gradient(135deg,rgba(245,197,66,.16) 0%,rgba(255,215,0,.05) 50%,rgba(245,197,66,.16) 100%);
+  box-shadow:0 0 8px rgba(255,215,0,.45),inset 0 0 6px rgba(255,215,0,.2);
+  animation:goldOutlineGlow 2.2s ease-in-out infinite;
+}
+.cell.score-gold::after{
+  content:'';
+  position:absolute;
+  top:-40%;
+  bottom:-40%;
+  left:-75%;
+  width:55%;
+  background:linear-gradient(105deg,transparent 0%,rgba(255,244,184,.58) 50%,transparent 100%);
+  transform:skewX(-18deg);
+  pointer-events:none;
+  animation:goldShineSweep 2.6s ease-in-out infinite;
+}
+.cell.score-gold.selected{
+  background:var(--cell-selected);
+  border-radius:10px;
+  border-color:#ffd700;
+}
+[data-theme="paper"] .cell.score-gold{
+  border-color:#d49b00;
+  color:#8a5a00;
+  background:linear-gradient(135deg,rgba(245,197,66,.26) 0%,rgba(255,236,153,.14) 50%,rgba(245,197,66,.26) 100%);
+  box-shadow:0 0 8px rgba(212,155,0,.45),inset 0 0 6px rgba(245,197,66,.25);
+}
+@keyframes goldOutlineGlow{
+  0%,100%{
+    border-color:#e5b22c;
+    box-shadow:0 0 5px rgba(255,215,0,.38),inset 0 0 4px rgba(255,215,0,.15);
+  }
+  50%{
+    border-color:#fff0a6;
+    box-shadow:0 0 13px rgba(255,215,0,.92),0 0 22px rgba(245,158,11,.45),inset 0 0 9px rgba(255,236,153,.38);
+  }
+}
+@keyframes goldShineSweep{
+  0%,20%{left:-75%;opacity:0}
+  30%{opacity:1}
+  65%{left:130%;opacity:.9}
+  75%,100%{left:130%;opacity:0}
+}
 .total{
   background:var(--total-bg);
   height:clamp(26px,4.5dvh,44px);
@@ -790,14 +832,59 @@ body[data-layout="bottom"] .season-widget{
   z-index:25;
   left:8px;
   top:46px;
-  width:min(280px,90vw);
+  width:min(290px,90vw);
+  max-height:calc(100dvh - 60px);
+  overflow-y:auto;
+  -webkit-overflow-scrolling:touch;
   background:var(--surface-2);
   border:1px solid var(--border-strong);
   border-radius:var(--card-radius);
   padding:6px;
   box-shadow:0 8px 30px rgba(0,0,0,.45);
 }
-.menu button{
+.menu::-webkit-scrollbar{width:5px}
+.menu::-webkit-scrollbar-thumb{background:var(--border-strong);border-radius:999px}
+.menu-steppers{
+  display:flex;
+  flex-direction:column;
+  gap:6px;
+  padding:6px 8px 8px;
+}
+.menu-stepper-row{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:8px;
+}
+.menu-stepper-label{
+  display:inline-flex;
+  align-items:center;
+  gap:8px;
+  font-size:14px;
+  font-weight:600;
+  color:var(--text);
+}
+.menu-stepper-label i{
+  width:18px;
+  text-align:center;
+  color:var(--text-muted);
+}
+.menu-stepper-row .round-tools{
+  gap:8px;
+  font-size:14px;
+  font-weight:700;
+  color:var(--text);
+}
+.menu-stepper-row .round-tools span{
+  min-width:22px;
+  text-align:center;
+}
+.menu-divider{
+  height:1px;
+  background:var(--border);
+  margin:5px 4px;
+}
+.menu > button{
   display:flex;
   align-items:center;
   gap:10px;
@@ -805,17 +892,68 @@ body[data-layout="bottom"] .season-widget{
   text-align:left;
   background:none;
   border:0;
-  padding:13px 14px;
+  padding:10px 12px;
   color:var(--text);
-  font-size:15px;
+  font-size:14px;
   border-radius:var(--key-radius);
 }
-.menu button i{
+.menu > button i{
   width:18px;
   text-align:center;
   color:var(--text-muted);
 }
-.menu button:hover{background:var(--surface-3)}
+.menu > button:hover{background:var(--surface-3)}
+.menu > button.menu-mic-btn{
+  background:var(--surface);
+  border:1px solid var(--border-strong);
+  margin:2px 0 4px;
+  font-weight:600;
+  justify-content:center;
+}
+.menu > button.menu-mic-btn[hidden]{display:none}
+.menu > button.menu-mic-btn.standby{
+  background:var(--accent-soft);
+  border-color:var(--accent-border);
+  color:var(--accent-soft-text);
+}
+.menu > button.menu-mic-btn.standby i{color:var(--accent-soft-text)}
+.menu > button.menu-mic-btn.listening{
+  background:var(--danger);
+  border-color:#ff7878;
+  color:#fff;
+  animation:micPulse 1s infinite;
+}
+.menu > button.menu-mic-btn.listening i{color:#fff}
+.menu > button#emojiBtn.on i{color:var(--accent-soft-text)}
+.menu > button.menu-expand-btn{
+  justify-content:space-between;
+}
+.menu-expand-left{
+  display:inline-flex;
+  align-items:center;
+  gap:10px;
+  min-width:0;
+}
+.menu-chevron{
+  width:auto !important;
+  font-size:11px;
+  opacity:.7;
+  transition:transform .16s ease;
+}
+.menu-expand-btn[aria-expanded="true"] .menu-chevron{
+  transform:rotate(180deg);
+}
+.menu-submenu{
+  display:flex;
+  flex-direction:column;
+  gap:3px;
+  margin:3px 2px 6px;
+  padding:5px;
+  background:var(--surface);
+  border:1px solid var(--border);
+  border-radius:var(--key-radius);
+}
+.menu-submenu[hidden]{display:none}
 .menu[hidden]{display:none}
 button:focus-visible{outline:2px solid var(--border-strong);outline-offset:-3px}
 .hint{
@@ -828,7 +966,7 @@ button:focus-visible{outline:2px solid var(--border-strong);outline-offset:-3px}
 .toast{
   position:fixed;
   left:50%;
-  bottom:calc(88px + env(safe-area-inset-bottom));
+  bottom:calc(20px + env(safe-area-inset-bottom));
   transform:translateX(-50%);
   background:var(--surface-2);
   color:var(--text);
@@ -1501,7 +1639,7 @@ button:focus-visible{outline:2px solid var(--border-strong);outline-offset:-3px}
   header{padding:0 8px}
   #menuButton{min-width:58px}
   #soundButton{min-width:42px;padding:5px 10px}
-  main{padding:6px 8px calc(74px + env(safe-area-inset-bottom))}
+  main{padding:6px 8px calc(12px + env(safe-area-inset-bottom))}
   .round-tools{gap:6px;font-size:12px}
   .round-tools button{width:26px;height:26px;font-size:17px}
 }
@@ -1510,9 +1648,8 @@ button:focus-visible{outline:2px solid var(--border-strong);outline-offset:-3px}
   .menu{top:52px}
   main{
     max-width:1360px;
-    padding:16px 24px 72px;
+    padding:16px 24px 20px;
   }
-  .controls-bar,
   .keys,
   .season-widget{
     width:100%;
@@ -1520,7 +1657,6 @@ button:focus-visible{outline:2px solid var(--border-strong);outline-offset:-3px}
     margin-left:auto;
     margin-right:auto;
   }
-  .controls-bar{justify-content:center;gap:28px;margin-bottom:12px}
   .board{
     width:min(100%,760px);
     margin:0 auto;
@@ -1534,6 +1670,5 @@ button:focus-visible{outline:2px solid var(--border-strong);outline-offset:-3px}
     font-size:clamp(15px,1.7vw,21px);
   }
   .keys{margin-top:14px}
-  body[data-layout="bottom"] .controls-bar{margin-top:12px;margin-bottom:0}
-  .bottom-dock{left:24px;right:24px;bottom:16px}
+  body[data-layout="bottom"] .keys{margin-top:0;margin-bottom:14px}
 }

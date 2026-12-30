@@ -72,35 +72,54 @@
 <header>
   <button id="menuButton" aria-expanded="false" aria-controls="menu"><i class="fa-solid fa-bars"></i> Menu</button>
   <div class="header-title">C.211 Official ScoreKeeper</div>
-  <button id="soundButton" aria-label="Putar suara skor tertinggi" title="Suara skor tertinggi"><i class="fa-solid fa-volume-high"></i></button>
+  <button id="soundButton" aria-label="Play highest score sound" title="Highest score sound"><i class="fa-solid fa-volume-high"></i></button>
   <div class="menu" id="menu" hidden>
-    <button data-action="roster"><i class="fa-solid fa-users"></i> Daftar Pemain</button>
-    <button data-action="leaderboard"><i class="fa-solid fa-trophy"></i> Leaderboard History</button>
-    <button data-action="newslot"><i class="fa-solid fa-table-columns"></i> Tambah / Pilih Meja</button>
-    <button data-action="voice" id="voiceMenu"><i class="fa-solid fa-microphone"></i> Input Suara: ON</button>
-    <button data-action="sound" id="autoSoundMenu"><i class="fa-solid fa-volume-high"></i> Auto Sound: ON</button>
-    <button data-action="new"><i class="fa-solid fa-rotate-right"></i> Save &amp; Reset Game Ini</button>
+    <div class="menu-steppers">
+      <div class="menu-stepper-row">
+        <span class="menu-stepper-label"><i class="fa-solid fa-user-group"></i> Players</span>
+        <div class="round-tools">
+          <button type="button" id="minusPlayer" aria-label="Remove last player">−</button>
+          <span id="playerCount"></span>
+          <button type="button" id="plusPlayer" aria-label="Add player">+</button>
+        </div>
+      </div>
+      <div class="menu-stepper-row">
+        <span class="menu-stepper-label"><i class="fa-solid fa-list-ol"></i> Rounds</span>
+        <div class="round-tools">
+          <button type="button" id="minusRound" aria-label="Remove last round">−</button>
+          <span id="roundCount"></span>
+          <button type="button" id="plusRound" aria-label="Add round">+</button>
+        </div>
+      </div>
+    </div>
+    <button type="button" id="micButton" class="menu-mic-btn" aria-label="Voice score input" title="Say &quot;Oke Min&quot; then name &amp; score (e.g. lorens 23)"><i class="fa-solid fa-microphone"></i><span>Voice Mic</span></button>
+    <div class="menu-divider"></div>
+    <button type="button" data-action="roster"><i class="fa-solid fa-users"></i> Player List</button>
+    <button type="button" data-action="leaderboard"><i class="fa-solid fa-trophy"></i> Leaderboard History</button>
+    <button type="button" data-action="newslot"><i class="fa-solid fa-table-columns"></i> Add / Select Table</button>
+    <button type="button" data-action="new"><i class="fa-solid fa-rotate-right"></i> Save &amp; Reset Game</button>
+    <div class="menu-divider"></div>
+    <button type="button" data-action="voice" id="voiceMenu"><i class="fa-solid fa-microphone"></i> Voice Input: ON</button>
+    <button type="button" data-action="sound" id="autoSoundMenu"><i class="fa-solid fa-volume-high"></i> Auto Sound: ON</button>
+    <button type="button" id="emojiBtn" aria-pressed="true" title="Toggle emoji on total badges"><i class="fa-solid fa-face-laugh-beam"></i> <span id="emojiBtnLabel">Emoji: ON</span></button>
+    <button type="button" id="layoutBtn" class="menu-expand-btn" aria-expanded="false" aria-controls="layoutMenu" title="Change board and keypad layout">
+      <span class="menu-expand-left"><i class="fa-solid fa-layer-group"></i> <span id="layoutBtnLabel">Layout: Default</span></span>
+      <i class="fa-solid fa-chevron-down menu-chevron"></i>
+    </button>
+    <div class="menu-submenu" id="layoutMenu" role="menu" hidden></div>
+    <button type="button" id="themeBtn" class="menu-expand-btn" aria-expanded="false" aria-controls="themeMenu" title="Choose display theme">
+      <span class="menu-expand-left"><i class="fa-solid fa-palette"></i> <span id="themeBtnLabel">Theme: Default</span></span>
+      <i class="fa-solid fa-chevron-down menu-chevron"></i>
+    </button>
+    <div class="menu-submenu" id="themeMenu" role="menu" hidden></div>
   </div>
 </header>
 
 <div class="table-bar">
-  <button type="button" class="table-pill" id="activeTableBtn" title="Pilih atau tambah meja"><span id="activeTableName">Meja 1</span></button>
+  <button type="button" class="table-pill" id="activeTableBtn" title="Select or add table"><span id="activeTableName">Meja 1</span></button>
 </div>
 
 <main>
-  <div class="controls-bar">
-    <div class="round-tools">
-      <button id="minusPlayer" aria-label="Remove last player">−</button>
-      <span id="playerCount"></span>
-      <button id="plusPlayer" aria-label="Add player">+</button>
-    </div>
-    <button id="micButton" class="mic-btn" aria-label="Input skor lewat suara" title="Bilang &quot;Oke Min&quot; lalu sebut nama &amp; poin (contoh: lorens 23)"><i class="fa-solid fa-microphone"></i><span>Oke Min</span></button>
-    <div class="round-tools">
-      <button id="minusRound" aria-label="Remove last round">−</button>
-      <span id="roundCount"></span>
-      <button id="plusRound" aria-label="Add round">+</button>
-    </div>
-  </div>
   <div class="scroll" id="scroll">
     <div class="board" id="board"></div>
   </div>
@@ -109,36 +128,11 @@
   <p class="hint" id="status" aria-live="polite"></p>
 </main>
 
-<div class="bottom-dock" id="bottomDock">
-  <div class="dock-group">
-    <button type="button" class="dock-btn" id="layoutBtn" aria-expanded="false" aria-controls="layoutMenu" title="Ubah posisi kontrol pemain &amp; ronde">
-      <i class="fa-solid fa-layer-group"></i>
-      <span id="layoutBtnLabel">Layout</span>
-    </button>
-    <div class="dock-menu left" id="layoutMenu" role="menu" hidden></div>
-  </div>
-  <div class="dock-right">
-    <div class="dock-group">
-      <button type="button" class="dock-btn" id="emojiBtn" aria-pressed="true" title="Aktifkan/nonaktifkan emoji di badge total">
-        <i class="fa-solid fa-face-laugh-beam"></i>
-        <span id="emojiBtnLabel">Emoji: ON</span>
-      </button>
-    </div>
-    <div class="dock-group">
-      <button type="button" class="dock-btn" id="themeBtn" aria-expanded="false" aria-controls="themeMenu" title="Pilih tema tampilan">
-        <i class="fa-solid fa-palette"></i>
-        <span id="themeBtnLabel">Tema</span>
-      </button>
-      <div class="dock-menu right" id="themeMenu" role="menu" hidden></div>
-    </div>
-  </div>
-</div>
-
 <div class="modal-backdrop" id="historyModal" hidden>
   <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
     <div class="modal-header">
       <h2 id="modalTitle"><i class="fa-solid fa-trophy"></i> Leaderboard History</h2>
-      <button class="modal-close" id="closeModal" aria-label="Tutup"><i class="fa-solid fa-xmark"></i></button>
+      <button class="modal-close" id="closeModal" aria-label="Close"><i class="fa-solid fa-xmark"></i></button>
     </div>
     <div class="modal-body" id="modalBody"></div>
     <div class="modal-footer">
@@ -150,13 +144,13 @@
   <div class="modal" role="dialog" aria-modal="true" aria-labelledby="rosterTitle">
     <div class="modal-header">
       <h2 id="rosterTitle"><i class="fa-solid fa-users"></i> Daftar Nama Pemain</h2>
-      <button class="modal-close" id="closeRosterModal" aria-label="Tutup"><i class="fa-solid fa-xmark"></i></button>
+      <button class="modal-close" id="closeRosterModal" aria-label="Close"><i class="fa-solid fa-xmark"></i></button>
     </div>
     <div class="modal-body">
       <p class="modal-note">Setiap pemain memiliki ID unik di database agar ganti nama tetap menyimpan riwayat kalahnya. Jika nama dihapus dari daftar, riwayat kalahnya ikut terhapus.</p>
       <form class="roster-form" id="rosterForm">
         <input class="roster-input" id="newRosterName" type="text" maxlength="30" placeholder="Tambah nama pemain..." autocomplete="off">
-        <button class="btn-action primary" type="submit"><i class="fa-solid fa-plus"></i> Tambah</button>
+        <button class="btn-action primary" type="submit"><i class="fa-solid fa-plus"></i> Add</button>
       </form>
       <div class="roster-list" id="rosterList"></div>
     </div>
@@ -167,7 +161,7 @@
   <div class="modal" role="dialog" aria-modal="true" aria-labelledby="sessionsTitle">
     <div class="modal-header">
       <h2 id="sessionsTitle"><i class="fa-solid fa-table-columns"></i> Meja Berjalan</h2>
-      <button class="modal-close" id="closeSessionsModal" aria-label="Tutup"><i class="fa-solid fa-xmark"></i></button>
+      <button class="modal-close" id="closeSessionsModal" aria-label="Close"><i class="fa-solid fa-xmark"></i></button>
     </div>
     <div class="modal-body" id="sessionsBody"></div>
   </div>
@@ -177,15 +171,15 @@
   <div class="modal modal-compact" role="dialog" aria-modal="true" aria-labelledby="newTableTitle">
     <div class="modal-header">
       <h2 id="newTableTitle"><i class="fa-solid fa-plus"></i> Judul Meja Baru</h2>
-      <button class="modal-close" id="closeNewTableModal" aria-label="Tutup"><i class="fa-solid fa-xmark"></i></button>
+      <button class="modal-close" id="closeNewTableModal" aria-label="Close"><i class="fa-solid fa-xmark"></i></button>
     </div>
     <div class="modal-body">
       <p class="modal-note">Beri judul meja agar tiap device tetap sinkron dan tidak tertukar saat main di beberapa meja sekaligus.</p>
       <form class="new-table-form" id="newTableForm">
         <input class="roster-input" id="newTableName" type="text" maxlength="30" placeholder="Contoh: Meja 2..." autocomplete="off">
         <div class="new-table-actions">
-          <button class="btn-action" type="button" id="cancelNewTableBtn">Batal</button>
-          <button class="btn-action primary" type="submit"><i class="fa-solid fa-check"></i> Buat Meja</button>
+          <button class="btn-action" type="button" id="cancelNewTableBtn">Cancel</button>
+          <button class="btn-action primary" type="submit"><i class="fa-solid fa-check"></i> Create Table</button>
         </div>
       </form>
     </div>
@@ -196,15 +190,13 @@
   <div class="modal modal-compact" role="dialog" aria-modal="true" aria-labelledby="saveResetTitle">
     <div class="modal-header">
       <h2 id="saveResetTitle"><i class="fa-solid fa-rotate-right"></i> Save &amp; Reset Game</h2>
-      <button class="modal-close" id="closeSaveResetModal" aria-label="Tutup"><i class="fa-solid fa-xmark"></i></button>
+      <button class="modal-close" id="closeSaveResetModal" aria-label="Close"><i class="fa-solid fa-xmark"></i></button>
     </div>
     <div class="modal-body">
       <p class="modal-note" id="saveResetDesc"></p>
       <div class="save-reset-actions">
-        <button class="btn-action primary" type="button" id="confirmSaveOnlyBtn"><i class="fa-solid fa-floppy-disk"></i> Save</button>
+        <button class="btn-action primary" type="button" id="confirmSaveResetBtn"><i class="fa-solid fa-rotate-right"></i> Save &amp; Reset</button>
         <button class="btn-action danger" type="button" id="confirmResetOnlyBtn"><i class="fa-solid fa-rotate-left"></i> Reset</button>
-        <button class="btn-action" type="button" id="confirmSaveResetBtn"><i class="fa-solid fa-rotate-right"></i> Save &amp; Reset</button>
-        <button class="btn-action" type="button" id="cancelSaveResetBtn">Batal</button>
       </div>
     </div>
   </div>

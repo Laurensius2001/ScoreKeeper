@@ -27,16 +27,16 @@
   const IDB_STORE = 'kv';
 
   const THEMES = [
-    { id: 'default', name: 'Default', sub: 'Hitam klasik', swatch: '#1a1a1a', meta: '#000000' },
-    { id: 'casino', name: 'Kasino', sub: 'Meja hijau & emas', swatch: '#17402a', meta: '#07170e' },
-    { id: 'cyber', name: 'Neon Cyber', sub: 'Cyan tajam futuristik', swatch: '#00c8f0', meta: '#070917' },
-    { id: 'paper', name: 'Kertas Terang', sub: 'Mode terang taktil', swatch: '#f4f0e8', meta: '#fbf9f4' },
-    { id: 'sunset', name: 'Retro Arcade', sub: 'Oranye & tombol 3D', swatch: '#ff6b35', meta: '#1a0a1d' }
+    { id: 'default', name: 'Default', sub: 'Classic black', swatch: '#1a1a1a', meta: '#000000' },
+    { id: 'casino', name: 'Casino', sub: 'Green & gold felt', swatch: '#17402a', meta: '#07170e' },
+    { id: 'cyber', name: 'Neon Cyber', sub: 'Sharp futuristic cyan', swatch: '#00c8f0', meta: '#070917' },
+    { id: 'paper', name: 'Light Paper', sub: 'Tactile light mode', swatch: '#f4f0e8', meta: '#fbf9f4' },
+    { id: 'sunset', name: 'Retro Arcade', sub: 'Orange & 3D keys', swatch: '#ff6b35', meta: '#1a0a1d' }
   ];
 
   const LAYOUTS = [
-    { id: 'default', name: 'Default', sub: 'Kontrol di atas papan' },
-    { id: 'bottom', name: 'Bawah Angka', sub: 'Kontrol di bawah kotak angka' }
+    { id: 'default', name: 'Default', sub: 'Board above keypad' },
+    { id: 'bottom', name: 'Keypad Top', sub: 'Keypad above board' }
   ];
 
   function hashString36(str) {
@@ -1681,8 +1681,8 @@
     btn.classList.toggle('listening', isArmed);
     btn.classList.toggle('standby', isStandby);
     btn.innerHTML = isArmed
-      ? '<i class="fa-solid fa-microphone"></i><span>Aktif...</span>'
-      : '<i class="fa-solid fa-microphone"></i><span>Oke Min</span>';
+      ? '<i class="fa-solid fa-microphone"></i><span>Listening...</span>'
+      : '<i class="fa-solid fa-microphone"></i><span>Voice Mic</span>';
   }
 
   function getVoiceConfig() {
@@ -1702,8 +1702,8 @@
 
   function updateVoiceUi() {
     $('voiceMenu').innerHTML = voiceEnabled
-      ? '<i class="fa-solid fa-microphone"></i> Input Suara: ON'
-      : '<i class="fa-solid fa-microphone-slash"></i> Input Suara: OFF';
+      ? '<i class="fa-solid fa-microphone"></i> Voice Input: ON'
+      : '<i class="fa-solid fa-microphone-slash"></i> Voice Input: OFF';
     $('micButton').hidden = !voiceEnabled;
     if (!voiceEnabled && Voice) {
       Voice.stopListening(setMicListening);
@@ -1922,7 +1922,7 @@
 
     const addSlotBtn = document.createElement('button');
     addSlotBtn.className = 'session-btn on';
-    addSlotBtn.innerHTML = '<i class="fa-solid fa-plus"></i> Meja Baru';
+    addSlotBtn.innerHTML = '<i class="fa-solid fa-plus"></i> New Table';
     addSlotBtn.onclick = () => {
       openNewTableModal();
     };
@@ -1949,12 +1949,12 @@
       if (isCurrent) {
         const curBadge = document.createElement('span');
         curBadge.className = 'session-btn on';
-        curBadge.textContent = 'Aktif';
+        curBadge.textContent = 'Active';
         sActs.append(curBadge);
       } else {
         const openBtn = document.createElement('button');
         openBtn.className = 'session-btn';
-        openBtn.textContent = 'Buka';
+        openBtn.textContent = 'Open';
         openBtn.onclick = () => {
           switchSession(sess.id);
           closeSessionsModal();
@@ -1967,7 +1967,7 @@
         const delSessBtn = document.createElement('button');
         delSessBtn.className = 'session-btn del';
         delSessBtn.innerHTML = '<i class="fa-solid fa-xmark"></i>';
-        delSessBtn.setAttribute('aria-label', 'Hapus ' + sess.title);
+        delSessBtn.setAttribute('aria-label', 'Delete ' + sess.title);
         delSessBtn.onclick = () => {
           if (!deletedSessionIds.includes(sess.id)) {
             deletedSessionIds.push(sess.id);
@@ -2395,10 +2395,10 @@
     const matches = getAllMatches();
 
     const periodDefs = [
-      { id: 'all', label: 'Semua' },
-      { id: 'today', label: 'Hari Ini' },
-      { id: 'week', label: 'Minggu Ini' },
-      { id: 'month', label: 'Bulan Ini' }
+      { id: 'all', label: 'All' },
+      { id: 'today', label: 'Today' },
+      { id: 'week', label: 'This Week' },
+      { id: 'month', label: 'This Month' }
     ];
     const filterTabs = document.createElement('div');
     filterTabs.className = 'filter-tabs';
@@ -2686,12 +2686,12 @@
 
         const saveBtn = document.createElement('button');
         saveBtn.className = 'session-btn on';
-        saveBtn.textContent = 'Simpan';
+        saveBtn.textContent = 'Save';
         saveBtn.onclick = () => renamePlayer(player.id, editInput.value);
 
         const cancelBtn = document.createElement('button');
         cancelBtn.className = 'match-del';
-        cancelBtn.textContent = 'Batal';
+        cancelBtn.textContent = 'Cancel';
         cancelBtn.onclick = () => {
           editingRosterKey = null;
           renderRosterModal();
@@ -2726,7 +2726,7 @@
       if (isPlayerUsedInAnySession(player)) {
         const tag = document.createElement('span');
         tag.className = 'roster-tag';
-        tag.textContent = 'Dipakai';
+        tag.textContent = 'In Use';
         left.append(tag);
       }
 
@@ -2748,8 +2748,8 @@
         const isConfirming = confirmDeleteRosterId === player.id;
         const delBtn = document.createElement('button');
         delBtn.className = 'match-del' + (isConfirming ? ' confirm' : '');
-        delBtn.textContent = isConfirming ? 'Yakin Hapus?' : 'Hapus';
-        delBtn.title = 'Hapus pemain beserta seluruh riwayat kalahnya';
+        delBtn.textContent = isConfirming ? 'Confirm Delete?' : 'Delete';
+        delBtn.title = 'Delete player and all match history';
         delBtn.onclick = () => {
           if (confirmDeleteRosterId !== player.id) {
             confirmDeleteRosterId = player.id;
@@ -2880,9 +2880,9 @@
       } else if (isTaken) {
         const tag = document.createElement('span');
         tag.className = 'pick-tag';
-        tag.textContent = 'Dipakai';
+        tag.textContent = 'In Use';
         if (takenInOtherTable.has(rPlayer.id)) {
-          opt.title = 'Sudah dipakai di ' + takenInOtherTable.get(rPlayer.id);
+          opt.title = 'Used in ' + takenInOtherTable.get(rPlayer.id);
         }
         opt.append(tag);
       }
@@ -2969,11 +2969,11 @@
 
     state.rounds.forEach((row, i) => row.forEach((v, j) => {
       const el = document.createElement('button');
-      el.className = 'cell' + (active && r === i && c === j ? ' selected' : '');
+      el.className = 'cell' + (active && r === i && c === j ? ' selected' : '') + (v === -35 ? ' score-gold' : '');
       el.textContent = v;
       el.dataset.row = i;
       el.dataset.col = j;
-      el.setAttribute('aria-label', `${state.names[j]}, ronde ${i + 1}, skor ${v}`);
+      el.setAttribute('aria-label', `${state.names[j]}, round ${i + 1}, score ${v}`);
       el.addEventListener('click', () => {
         r = i; c = j; active = true; fresh = true;
         highlight();
@@ -2991,9 +2991,9 @@
     });
 
     updateTotals();
-    $('playerCount').textContent = state.names.length + ' Players';
+    $('playerCount').textContent = String(state.names.length);
     $('minusPlayer').disabled = state.names.length <= 1;
-    $('roundCount').textContent = state.rounds.length + ' Rounds';
+    $('roundCount').textContent = String(state.rounds.length);
     $('minusRound').disabled = state.rounds.length <= 1;
   }
 
@@ -3057,7 +3057,8 @@
     state.rounds[r][c] = v;
     const el = document.querySelector('.cell.selected');
     el.textContent = v;
-    el.setAttribute('aria-label', `${state.names[c]}, ronde ${r + 1}, skor ${v}`);
+    el.classList.toggle('score-gold', v === -35);
+    el.setAttribute('aria-label', `${state.names[c]}, round ${r + 1}, score ${v}`);
     updateTotals();
     saveState();
   }
@@ -3181,6 +3182,7 @@
   function toggleMenu(open) {
     if (open) {
       closePlayerPicker();
+    } else {
       closeDockMenus();
     }
     $('menu').hidden = !open;
@@ -3197,7 +3199,7 @@
     const metaTheme = document.querySelector && document.querySelector('meta[name="theme-color"]');
     if (metaTheme && metaTheme.setAttribute) metaTheme.setAttribute('content', found.meta);
     const lbl = $('themeBtnLabel');
-    if (lbl) lbl.textContent = found.id === 'default' ? 'Tema' : found.name;
+    if (lbl) lbl.textContent = `Theme: ${found.name}`;
     if (persist) {
       setActiveTablePref({ theme: currentTheme });
     }
@@ -3211,7 +3213,7 @@
       else document.body.setAttribute('data-layout', currentLayout);
     }
     const lbl = $('layoutBtnLabel');
-    if (lbl) lbl.textContent = found.id === 'default' ? 'Layout' : 'Bawah';
+    if (lbl) lbl.textContent = `Layout: ${found.name}`;
     if (persist) {
       setActiveTablePref({ layout: currentLayout });
     }
@@ -3233,7 +3235,6 @@
     const willOpen = menuEl.hidden;
     closeDockMenus();
     closePlayerPicker();
-    toggleMenu(false);
     if (!willOpen) return;
 
     menuEl.replaceChildren();
@@ -3276,7 +3277,8 @@
         icon.className = 'fa-solid fa-check';
         opt.append(icon);
       }
-      opt.onclick = () => {
+      opt.onclick = e => {
+        if (e && e.stopPropagation) e.stopPropagation();
         onPick(item);
         closeDockMenus();
       };
@@ -3307,7 +3309,7 @@
       closeDockMenus();
       emojiEnabled = !emojiEnabled;
       applyEmojiUi(true);
-      showToast(emojiEnabled ? 'Emoji skor diaktifkan' : 'Emoji skor dimatikan');
+      showToast(emojiEnabled ? 'Score emoji enabled' : 'Score emoji disabled');
     };
   }
 
@@ -3317,12 +3319,12 @@
       renderDockMenu(
         $('themeMenu'),
         $('themeBtn'),
-        'Pilih Tema (5)',
+        'Choose Theme (5)',
         THEMES,
         currentTheme,
         item => {
           applyTheme(item.id, true);
-          showToast(`Tema: ${item.name}`);
+          showToast(`Theme: ${item.name}`);
         },
         true
       );
@@ -3335,7 +3337,7 @@
       renderDockMenu(
         $('layoutMenu'),
         $('layoutBtn'),
-        'Posisi Kontrol',
+        'Board Layout',
         LAYOUTS,
         currentLayout,
         item => {
@@ -3405,10 +3407,9 @@
     const sess = getActiveSession();
     const desc = $('saveResetDesc');
     if (desc) {
-      desc.textContent = `${sess.title}: pilih Save untuk menyimpan skor ke Leaderboard History, atau Reset untuk mengembalikan semua angka skor di meja ini ke 0 (meja dan pemain tetap ada).`;
+      desc.textContent = `${sess.title}: pilih Save & Reset untuk menyimpan skor ke Leaderboard History lalu reset ke 0, atau Reset untuk mengembalikan semua skor ke 0 tanpa menyimpan.`;
     }
     const emptyScore = !hasAnyScore();
-    if ($('confirmSaveOnlyBtn')) $('confirmSaveOnlyBtn').disabled = emptyScore;
     if ($('confirmSaveResetBtn')) $('confirmSaveResetBtn').disabled = emptyScore;
     modal.hidden = false;
   }
@@ -3429,20 +3430,9 @@
   }
 
   if ($('closeSaveResetModal')) $('closeSaveResetModal').onclick = closeSaveResetModal;
-  if ($('cancelSaveResetBtn')) $('cancelSaveResetBtn').onclick = closeSaveResetModal;
   if ($('saveResetModal')) {
     $('saveResetModal').onclick = e => {
       if (e.target === $('saveResetModal')) closeSaveResetModal();
-    };
-  }
-  if ($('confirmSaveOnlyBtn')) {
-    $('confirmSaveOnlyBtn').onclick = () => {
-      if (autoSound) triggerSound(false);
-      const saved = recordCurrentGame();
-      closeSaveResetModal();
-      if (saved && !autoSound) {
-        showToast('Skor game saat ini disimpan ke Leaderboard History');
-      }
     };
   }
   if ($('confirmResetOnlyBtn')) {
@@ -3539,8 +3529,8 @@
   document.addEventListener('click', e => {
     if (!e.target.closest('header')) toggleMenu(false);
     if (!e.target.closest('#playerPicker,.name')) closePlayerPicker();
-    if (!e.target.closest('#bottomDock')) closeDockMenus();
-    if (!e.target.closest('.cell,#keys,#micButton,#bottomDock') && $('historyModal').hidden && $('rosterModal').hidden && $('sessionsModal').hidden && (!$('newTableModal') || $('newTableModal').hidden) && (!$('saveResetModal') || $('saveResetModal').hidden) && $('playerPicker').hidden) {
+    if (!e.target.closest('#menu')) closeDockMenus();
+    if (!e.target.closest('.cell,#keys,#micButton,#menu,#menuButton') && $('historyModal').hidden && $('rosterModal').hidden && $('sessionsModal').hidden && (!$('newTableModal') || $('newTableModal').hidden) && (!$('saveResetModal') || $('saveResetModal').hidden) && $('playerPicker').hidden) {
       active = false;
       fresh = true;
       highlight();
